@@ -315,10 +315,35 @@ lazy val docs = project
       tlSiteHelium := {
         val gitHubUrl = "https://github.com/vlovgr/ciris"
 
+        val apiIcon = InlineSVGIcon(
+          """<svg class="svg-icon" width="100%" height="100%" viewBox="0 0 16 16" version="1.1" xmlns="http://www.w3.org/2000/svg">
+            |  <g class="svg-shape">
+            |    <path d="M9.293 0H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V4.707A1 1 0 0 0 13.707 4L10 .293A1 1 0 0 0 9.293 0M9.5 3.5v-2l3 3h-2a1 1 0 0 1-1-1M6.646 7.646a.5.5 0 1 1 .708.708L5.707 10l1.647 1.646a.5.5 0 0 1-.708.708l-2-2a.5.5 0 0 1 0-.708zm2.708 0 2 2a.5.5 0 0 1 0 .708l-2 2a.5.5 0 0 1-.708-.708L10.293 10 8.646 8.354a.5.5 0 1 1 .708-.708"/>
+            |  </g>
+            |</svg>""".stripMargin,
+          Some("API Documentation"),
+          Styles("api")
+        )
+
+        val gitHubIcon = HeliumIcon.github match {
+          case icon: InlineSVGIcon => icon.copy(title = Some("GitHub"))
+          case icon                => icon
+        }
+
+        val discordIcon = InlineSVGIcon(
+          """<svg class="svg-icon" width="100%" height="100%" viewBox="0 0 16 16" version="1.1" xmlns="http://www.w3.org/2000/svg">
+            |  <g class="svg-shape">
+            |    <path d="M13.545 2.907a13.2 13.2 0 0 0-3.257-1.011.05.05 0 0 0-.052.025c-.141.25-.297.577-.406.833a12.2 12.2 0 0 0-3.658 0 8 8 0 0 0-.412-.833.05.05 0 0 0-.052-.025c-1.125.194-2.22.534-3.257 1.011a.04.04 0 0 0-.021.018C.356 6.024-.213 9.047.066 12.032q.003.022.021.037a13.3 13.3 0 0 0 3.995 2.02.05.05 0 0 0 .056-.019q.463-.63.818-1.329a.05.05 0 0 0-.01-.059l-.018-.011a9 9 0 0 1-1.248-.595.05.05 0 0 1-.02-.066l.015-.019q.127-.095.248-.195a.05.05 0 0 1 .051-.007c2.619 1.196 5.454 1.196 8.041 0a.05.05 0 0 1 .053.007q.121.1.248.195a.05.05 0 0 1-.004.085 8 8 0 0 1-1.249.594.05.05 0 0 0-.03.03.05.05 0 0 0 .003.041c.24.465.515.909.817 1.329a.05.05 0 0 0 .056.019 13.2 13.2 0 0 0 4.001-2.02.05.05 0 0 0 .021-.037c.334-3.451-.559-6.449-2.366-9.106a.03.03 0 0 0-.02-.019m-8.198 7.307c-.789 0-1.438-.724-1.438-1.612s.637-1.613 1.438-1.613c.807 0 1.45.73 1.438 1.613 0 .888-.637 1.612-1.438 1.612m5.316 0c-.788 0-1.438-.724-1.438-1.612s.637-1.613 1.438-1.613c.807 0 1.451.73 1.438 1.613 0 .888-.631 1.612-1.438 1.612"/>
+            |  </g>
+            |</svg>""".stripMargin,
+          Some("Discord"),
+          Styles("discord")
+        )
+
         val projectLinks = List(
-          IconLink.internal(Root / "api" / "ciris.html", HeliumIcon.api),
-          IconLink.external(gitHubUrl, HeliumIcon.github),
-          IconLink.external("https://discord.gg/eUTVJBYcpY", HeliumIcon.chat)
+          IconLink.internal(Root / "api" / "ciris.html", apiIcon),
+          IconLink.external(gitHubUrl, gitHubIcon),
+          IconLink.external("https://discord.gg/eUTVJBYcpY", discordIcon)
         )
 
         Helium.defaults
