@@ -107,7 +107,7 @@ main a:hover {
 }
 
 #sidebar .nav-list li a {
-  color: #717171;
+  color: #6e6e6e;
   font-size: 14px;
 }
 
@@ -136,7 +136,7 @@ main a:hover {
 }
 
 #page-nav .nav-list li a {
-  color: #717171;
+  color: #6e6e6e;
   font-size: 12px;
   line-height: 16px;
 }
@@ -147,7 +147,7 @@ main a:hover {
 }
 
 #page-nav .footer a {
-  color: #717171;
+  color: #6e6e6e;
   font-size: 12px;
 }
 
