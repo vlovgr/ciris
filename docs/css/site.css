@@ -34,6 +34,21 @@ header a.home-link svg {
   }
 }
 
+#nav-icon {
+  margin: 0 0 0 20px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--component-color);
+  font: inherit;
+  line-height: 1.75em;
+  cursor: pointer;
+}
+
+#nav-icon:hover {
+  color: var(--component-hover);
+}
+
 #container {
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
@@ -58,6 +73,7 @@ main.content h1.title {
 
 main a {
   font-weight: normal;
+  text-decoration: underline;
 }
 
 main a:hover {
@@ -78,8 +94,20 @@ main a:hover {
   }
 }
 
+@media (max-width: 1019px) {
+  #sidebar {
+    transition:
+      margin 0.25s ease-out,
+      visibility 0.25s;
+  }
+
+  #sidebar:not(.nav-open) {
+    visibility: hidden;
+  }
+}
+
 #sidebar .nav-list li a {
-  color: #717171;
+  color: #6e6e6e;
   font-size: 14px;
 }
 
@@ -108,7 +136,7 @@ main a:hover {
 }
 
 #page-nav .nav-list li a {
-  color: #717171;
+  color: #6e6e6e;
   font-size: 12px;
   line-height: 16px;
 }
@@ -119,7 +147,7 @@ main a:hover {
 }
 
 #page-nav .footer a {
-  color: #717171;
+  color: #6e6e6e;
   font-size: 12px;
 }
 
@@ -187,7 +215,7 @@ pre code .type-name {
 pre code .number-literal,
 pre code .boolean-literal,
 pre code .literal-value {
-  color: #008080;
+  color: #007e7e;
 }
 
 main:not(.content) {

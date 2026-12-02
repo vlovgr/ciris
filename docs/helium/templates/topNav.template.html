@@ -1,0 +1,31 @@
+<header id="top-bar" class="${helium.site.topNavigation.style}">
+
+  <div class="row">
+    <button id="nav-icon" type="button" aria-label="Navigation" aria-controls="sidebar" aria-expanded="false">
+      @:icon(navigationMenu)
+    </button>
+
+    ${helium.site.topNavigation.versionMenu}
+  </div>
+
+  ${?helium.site.topNavigation.home}
+
+  <div class="row links">
+    @:for(helium.site.topNavigation.links)
+    ${_}
+    @:@
+  </div>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const navIcon = document.getElementById("nav-icon");
+      const sidebar = document.getElementById("sidebar");
+      if (navIcon && sidebar) {
+        new MutationObserver(() => {
+          navIcon.setAttribute("aria-expanded", sidebar.classList.contains("nav-open"));
+        }).observe(sidebar, { attributeFilter: ["class"] });
+      }
+    });
+  </script>
+
+</header>
