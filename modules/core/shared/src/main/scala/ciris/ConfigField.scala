@@ -1,0 +1,68 @@
+/*
+ * Copyright 2017 Viktor Rudebeck
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+package ciris
+
+/**
+  * Field of a configuration, which is loaded from one of the keys.
+  */
+sealed abstract class ConfigField {
+
+  /**
+    * Returns the keys in the order they are tried.
+    */
+  def keys: List[ConfigKey]
+
+  /**
+    * Returns the default value, unless the field is secret.
+    */
+  def defaultValue: Option[String]
+
+  /**
+    * Returns the keys which all have to be missing
+    * for the default value to be used.
+    */
+  def defaultKeys: List[ConfigKey]
+
+  /**
+    * Returns `true` if the field has a default value
+    * or is optional; otherwise `false`.
+    */
+  def optional: Boolean
+
+  /**
+    * Returns `true` if the field might contain
+    * sensitive details; otherwise `false`.
+    */
+  def secret: Boolean
+
+  /**
+    * Returns the conditions which all have to
+    * hold for the field to be used.
+    */
+  def conditions: List[ConfigCondition]
+}
+
+private[ciris] object ConfigField {
+  final case class ConfigFieldImpl(
+    keys: List[ConfigKey],
+    defaultValue: Option[String],
+    defaultKeys: List[ConfigKey],
+    optional: Boolean,
+    secret: Boolean,
+    conditions: List[ConfigCondition]
+  ) extends ConfigField {
+    override final def toString: String = {
+      val default = defaultValue.map(value => s"default = $value").toList
+      val required = if (optional) Nil else List("required")
+      val sensitive = if (secret) List("secret") else Nil
+      val when = conditions.map(condition => s"when ${condition.description}")
+      val parts =
+        keys.map(_.description).mkString(" or ") :: default ++ required ++ sensitive ++ when
+      parts.mkString("ConfigField(", ", ", ")")
+    }
+  }
+}

@@ -294,6 +294,13 @@ sealed abstract class ConfigValue[+F[_], A] {
     }
 
   /**
+    * Returns the fields of the configuration, which
+    * are known without loading the configuration.
+    */
+  final def fields: ConfigFields =
+    ConfigFields.fromNode(node)
+
+  /**
     * Returns a new [[ConfigValue]] which loads the specified
     * configuration using the value.
     */

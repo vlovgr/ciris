@@ -55,7 +55,8 @@ inThisBuild(
         ProblemFilters.exclude[IncompatibleMethTypeProblem](
           "ciris.http4s.aws.AwsSsmParameters.fromSigningClient"
         ),
-        ProblemFilters.exclude[ReversedMissingMethodProblem]("ciris.ConfigValue.node")
+        ProblemFilters.exclude[ReversedMissingMethodProblem]("ciris.ConfigValue.node"),
+        ProblemFilters.exclude[DirectMissingMethodProblem]("ciris.ConfigError.uncapitalize")
       )
     },
     organization := "is.cir",
