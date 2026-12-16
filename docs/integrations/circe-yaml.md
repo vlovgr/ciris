@@ -13,17 +13,17 @@ libraryDependencies += "@ORGANIZATION@" %% "@CIRCE_YAML_MODULE_NAME@" % "@VERSIO
 ## Usage
 
 ```scala mdoc
-import ciris._
-import ciris.circe.yaml._
+import ciris.*
+import ciris.circe.yaml.*
 import io.circe.Decoder
 
 case class SerialNumber(value: String)
 
 object SerialNumber {
-  implicit val serialNumberDecoder: Decoder[SerialNumber] =
+  given Decoder[SerialNumber] =
     Decoder[String].map(apply)
 
-  implicit val serialNumberConfigDecoder: ConfigDecoder[String, SerialNumber] =
+  given ConfigDecoder[String, SerialNumber] =
     circeYamlConfigDecoder("SerialNumber")
 }
 

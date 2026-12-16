@@ -359,7 +359,7 @@ private[ciris] object ConfigFields {
     val columns =
       List(
         "Key" -> fields.map(field => escape(keysCell(field.keys))),
-        "Type" -> fields.map(field => field.typeName.fold("")(name => escape(simpleName(name)))),
+        "Type" -> fields.map(field => field.typeName.fold("")(typeCell)),
         "Default" -> fields.map { field =>
           val footnote = if (split(field)) footnotes.get(field.defaultKeys) else None
           field.defaultValue.fold("")(code) + footnote.fold("")(superscript)
@@ -396,6 +396,9 @@ private[ciris] object ConfigFields {
       case Nil => ""
     }
 
+  private def typeCell(typeName: String): String =
+    typeName.split(" or ").map(name => code(simpleName(name))).mkString(" or ")
+
   private def code(value: String): String = {
     val text = value.replace("\r", "\\r").replace("\n", "\\n") match {
       case ""   => "\"\""
@@ -408,11 +411,11 @@ private[ciris] object ConfigFields {
   private def escape(cell: String): String =
     cell.replace("|", "\\|")
 
-  private val packagePrefix: Pattern =
-    Pattern.compile("\\b(?:[a-z]\\w*\\.|\\w+[$]package\\.)+")
+  private val qualifiers: Pattern =
+    Pattern.compile("\\b(?:[A-Za-z_][\\w$]*\\.)+")
 
   private def simpleName(typeName: String): String =
-    packagePrefix.matcher(typeName).replaceAll("")
+    qualifiers.matcher(typeName).replaceAll("")
 
   private def superscript(footnote: Int): String =
     footnote.toString.map(digit => "⁰¹²³⁴⁵⁶⁷⁸⁹".charAt(digit - '0'))

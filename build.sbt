@@ -463,8 +463,8 @@ lazy val docs = project
               LinkPanel(
                 "Documentation",
                 TextLink.internal(Root / "overview.md", "Overview"),
-                TextLink.internal(Root / "quick-example.md", "Quick Example"),
-                TextLink.internal(Root / "configurations.md", "Configurations"),
+                TextLink.internal(Root / "introduction.md", "Introduction"),
+                TextLink.internal(Root / "features" / "sources.md", "Features"),
                 TextLink.internal(Root / "integrations" / "circe.md", "Integrations")
               )
             ),

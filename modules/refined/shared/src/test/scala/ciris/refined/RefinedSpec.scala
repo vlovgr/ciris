@@ -50,6 +50,6 @@ final class RefinedSpec extends CatsEffectSuite {
     val fields = env("A").as[PosInt].fields
     val typeNames = fields.toList.map(_.typeName)
     assert(typeNames.forall(_.exists(_.startsWith("eu.timepit.refined.api.Refined"))), typeNames)
-    assert(fields.renderMarkdown.contains("| Refined[Int,"), fields.renderMarkdown)
+    assert(fields.renderMarkdown.contains("| `Refined[Int,"), fields.renderMarkdown)
   }
 }

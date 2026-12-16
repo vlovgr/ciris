@@ -16,7 +16,7 @@ If you are using Scala.js, make sure to replace `%%` with `%%%` above.
 
 ```scala mdoc
 import ciris.env
-import ciris.squants._
+import ciris.squants.*
 import squants.market.Money
 
 env("MONEY").as[Money]
