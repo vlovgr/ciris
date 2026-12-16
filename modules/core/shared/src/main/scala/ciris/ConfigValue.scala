@@ -36,9 +36,10 @@ import ciris.ConfigEntry.Loaded
   *
   * Sometimes, we first need to load a configuration value to determine
   * how to continue loading the remaining values. In such cases, it's
-  * suitable to use [[ConfigValue#flatMap]]. When loading values in
-  * sequence using `flatMap`, errors are not accumulated, and so
-  * only the first error will be available.
+  * suitable to use [[ConfigValue#cases]] or [[ConfigValue#ifS]], or
+  * [[ConfigValue#flatMap]] when the possible values are not known.
+  * When loading values in sequence, errors are not accumulated,
+  * and so only the first error will be available.
   *
   * Parallel composition lets us achieve error accumulation. Functions
   * like `parMapN` and `parTupled` on tuples of [[ConfigValue]]s loads
@@ -192,6 +193,21 @@ sealed abstract class ConfigValue[+F[_], A] {
     self.as[String].as[Base64].as[A]
 
   /**
+    * Returns a new [[ConfigValue]] which loads the configuration
+    * returned by the specified function for the value.
+    *
+    * Loading works like [[ConfigValue#flatMap]], except the
+    * configurations for the specified values are known
+    * without loading the value.
+    */
+  final def cases[G[x] >: F[x], B](values: Iterable[A])(
+    f: A => ConfigValue[G, B]
+  ): ConfigValue[G, B] =
+    ConfigValue.withNode(ConfigNode.Cases(self.node, values.toList.map(a => (a, f(a).node)))) {
+      self.flatMap(f)
+    }
+
+  /**
     * Returns the same [[ConfigValue]] but lifted to the
     * specified effect type.
     */
@@ -308,6 +324,22 @@ sealed abstract class ConfigValue[+F[_], A] {
 
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
+    }
+
+  /**
+    * Returns a new [[ConfigValue]] which loads `ifTrue` if
+    * the value is `true`, and otherwise `ifFalse`.
+    *
+    * Loading works like [[ConfigValue#flatMap]], except both
+    * configurations are known without loading the value.
+    */
+  final def ifS[G[x] >: F[x], B](ifTrue: => ConfigValue[G, B], ifFalse: => ConfigValue[G, B])(
+    implicit ev: A <:< Boolean
+  ): ConfigValue[G, B] =
+    ConfigValue.withNode(
+      ConfigNode.Cases(self.node, List((true, ifTrue.node), (false, ifFalse.node)))
+    ) {
+      self.flatMap[G, B](a => if (ev(a)) ifTrue else ifFalse)
     }
 
   /**
@@ -439,6 +471,26 @@ sealed abstract class ConfigValue[+F[_], A] {
       case Default(error, a)     => Default(error.redacted, Secret(a)(show))
       case Failed(error)         => Failed(error.redacted)
       case Loaded(error, key, a) => Loaded(error.redacted, key, Secret(a)(show))
+    }
+
+  /**
+    * Returns a new [[ConfigValue]] which uses the `Right` value,
+    * or applies the function from the specified configuration
+    * on the `Left` value.
+    *
+    * Loading works like [[ConfigValue#flatMap]], except the
+    * configuration is known without loading the value.
+    */
+  final def select[G[x] >: F[x], B, C](ff: => ConfigValue[G, B => C])(
+    implicit ev: A <:< Either[B, C]
+  ): ConfigValue[G, C] =
+    ConfigValue.withNode(ConfigNode.Select(self.node, ff.node)) {
+      self.flatMap[G, C] { a =>
+        ev(a) match {
+          case Left(b)  => ff.map(_(b))
+          case Right(c) => ConfigValue.default(c)
+        }
+      }
     }
 
   private[ciris] def to[G[x] >: F[x]](implicit G: Async[G]): Resource[G, ConfigEntry[A]]
@@ -724,6 +776,11 @@ object ConfigValue {
         ff: ConfigValue[F, (A, B) => Z]
       )(fa: ConfigValue[F, A], fb: ConfigValue[F, B]): ConfigValue[F, Z] =
         withNode(ConfigNode.Product(List(ff.node, fa.node, fb.node)))(super.ap2(ff)(fa, fb))
+
+      override final def ifM[B](
+        fa: ConfigValue[F, Boolean]
+      )(ifTrue: => ConfigValue[F, B], ifFalse: => ConfigValue[F, B]): ConfigValue[F, B] =
+        fa.ifS(ifTrue, ifFalse)
 
       override final def map2[A, B, Z](
         fa: ConfigValue[F, A],
