@@ -72,6 +72,11 @@ final class CirceYamlSpec extends CatsEffectSuite {
     )
   }
 
+  test("circeYamlConfigDecoder.typeName") {
+    val fields = env("A").as[Int](circeYamlConfigDecoder("Int")).fields
+    assertEquals(fields.toList.map(_.typeName), List(Some("Int")))
+  }
+
   test("yamlConfigDecoder.success") {
     default("123")
       .as[Json]
@@ -106,6 +111,10 @@ final class CirceYamlSpec extends CatsEffectSuite {
       ConfigValue.loaded(ConfigKey("key"), "a: b: c").as[Json].redacted,
       "Key cannot be parsed as yaml"
     )
+  }
+
+  test("yamlConfigDecoder.typeName") {
+    assertEquals(env("A").as[Json].fields.toList.map(_.typeName), List(Some("Yaml")))
   }
 
   def checkError[A](value: ConfigValue[IO, A], message: String) =

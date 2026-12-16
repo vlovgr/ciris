@@ -45,4 +45,11 @@ final class RefinedSpec extends CatsEffectSuite {
       .map(_.leftMap(_.messages.exists(_.contains("Predicate failed"))))
       .assertEquals(Left(false))
   }
+
+  test("refTypeConfigDecoder.typeName") {
+    val fields = env("A").as[PosInt].fields
+    val typeNames = fields.toList.map(_.typeName)
+    assert(typeNames.forall(_.exists(_.startsWith("eu.timepit.refined.api.Refined"))), typeNames)
+    assert(fields.renderMarkdown.contains("| Refined[Int,"), fields.renderMarkdown)
+  }
 }

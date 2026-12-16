@@ -100,7 +100,7 @@ final class AwsSsmParametersSpec extends CatsEffectSuite {
   test("fromSigningClient.node") {
     recording(parameterResponse("value")).map { case (parameters, _) =>
       val key = ConfigKey("parameter name from AWS SSM")
-      assertEquals(parameters("name").node, ConfigNode.Secret(ConfigNode.Key(key)))
+      assertEquals(parameters("name").node, ConfigNode.Secret(ConfigNode.Key(key, Some("String"))))
     }
   }
 
@@ -109,6 +109,7 @@ final class AwsSsmParametersSpec extends CatsEffectSuite {
       val fields = parameters("name").fields.toList
       assertEquals(fields.map(_.keys), List(List(ConfigKey("parameter name from AWS SSM"))))
       assertEquals(fields.map(_.secret), List(true))
+      assertEquals(fields.map(_.typeName), List(Some("String")))
     }
   }
 

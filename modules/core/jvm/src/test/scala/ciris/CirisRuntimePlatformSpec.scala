@@ -90,7 +90,7 @@ final class CirisRuntimePlatformSpec
 
   test("file.path.node") {
     val path = nonExistingFile
-    val expected = ConfigNode.Key(ConfigKey.file(path, StandardCharsets.UTF_8))
+    val expected = ConfigNode.Key(ConfigKey.file(path, StandardCharsets.UTF_8), Some("String"))
     assertEquals(file(path).node, expected)
   }
 
@@ -149,6 +149,7 @@ final class CirisRuntimePlatformSpec
   test("file.path.charset.node") {
     val path = nonExistingFile
     val charset = StandardCharsets.UTF_16
-    assertEquals(file(path, charset).node, ConfigNode.Key(ConfigKey.file(path, charset)))
+    val expected = ConfigNode.Key(ConfigKey.file(path, charset), Some("String"))
+    assertEquals(file(path, charset).node, expected)
   }
 }

@@ -16,7 +16,7 @@ private[ciris] trait CirisRuntimePlatform {
     */
   final def env(name: String): ConfigValue[Effect, String] = {
     val key = ConfigKey.env(name)
-    ConfigValue.source(key) {
+    ConfigValue.source(key, "String") {
       ConfigValue.suspend {
         val value =
           try {

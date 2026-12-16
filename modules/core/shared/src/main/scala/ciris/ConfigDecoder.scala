@@ -30,7 +30,7 @@ sealed abstract class ConfigDecoder[A, B] {
     * values to the specified type.
     */
   final def as[C](implicit decoder: ConfigDecoder[B, C]): ConfigDecoder[A, C] =
-    mapEither(decoder.decode)
+    ConfigDecoder.withTypeName(decoder.typeName)(mapEither(decoder.decode))
 
   /**
     * Returns a new [[ConfigDecoder]] which successfully decodes
@@ -39,13 +39,15 @@ sealed abstract class ConfigDecoder[A, B] {
   final def collect[C](typeName: String)(f: PartialFunction[B, C])(
     implicit show: Show[B]
   ): ConfigDecoder[A, C] =
-    ConfigDecoder.instance { (key, value) =>
-      decode(key, value).flatMap { b =>
-        f.andThen(_.asRight)
-          .applyOrElse(
-            b,
-            (b: B) => Left(ConfigError.decode(typeName, key, b))
-          )
+    ConfigDecoder.withTypeName(Some(typeName)) {
+      ConfigDecoder.instance { (key, value) =>
+        decode(key, value).flatMap { b =>
+          f.andThen(_.asRight)
+            .applyOrElse(
+              b,
+              (b: B) => Left(ConfigError.decode(typeName, key, b))
+            )
+        }
       }
     }
 
@@ -54,7 +56,9 @@ sealed abstract class ConfigDecoder[A, B] {
     * specified function on the value before decoding.
     */
   final def contramap[C](f: C => A): ConfigDecoder[C, B] =
-    ConfigDecoder.instance { (key, value) => decode(key, f(value)) }
+    ConfigDecoder.withTypeName(typeName) {
+      ConfigDecoder.instance { (key, value) => decode(key, f(value)) }
+    }
 
   /**
     * Attempts to decode the specified value to the second type.
@@ -97,14 +101,24 @@ sealed abstract class ConfigDecoder[A, B] {
   final def mapOption[C](typeName: String)(f: B => Option[C])(
     implicit show: Show[B]
   ): ConfigDecoder[A, C] =
-    mapEither { (key, b) => f(b).toRight(ConfigError.decode(typeName, key, b)) }
+    ConfigDecoder.withTypeName(Some(typeName)) {
+      mapEither { (key, b) => f(b).toRight(ConfigError.decode(typeName, key, b)) }
+    }
 
   /**
     * Returns a new [[ConfigDecoder]] which redacts
     * sensitive details from error messages.
     */
   final def redacted: ConfigDecoder[A, B] =
-    ConfigDecoder.instance { (key, value) => decode(key, value).leftMap(_.redacted) }
+    ConfigDecoder.withTypeName(typeName) {
+      ConfigDecoder.instance { (key, value) => decode(key, value).leftMap(_.redacted) }
+    }
+
+  /**
+    * Returns the name of the type values are decoded to, if known.
+    */
+  private[ciris] def typeName: Option[String] =
+    None
 }
 
 /**
@@ -287,7 +301,7 @@ object ConfigDecoder {
     implicit decoder: ConfigDecoder[A, B],
     show: Show[B]
   ): ConfigDecoder[A, Secret[B]] =
-    decoder.redacted.map(Secret(_))
+    ConfigDecoder.withTypeName(decoder.typeName)(decoder.redacted.map(Secret(_)))
 
   /**
     * Returns a new [[ConfigDecoder]] which decodes values
@@ -414,6 +428,22 @@ object ConfigDecoder {
         }
     }
 
+  private[ciris] final def withTypeName[A, B](typeName: Option[String])(
+    decoder: ConfigDecoder[A, B]
+  ): ConfigDecoder[A, B] = {
+    val _typeName = typeName
+    new ConfigDecoder[A, B] {
+      override final def decode(key: Option[ConfigKey], value: A): Either[ConfigError, B] =
+        decoder.decode(key, value)
+
+      override private[ciris] final def typeName: Option[String] =
+        _typeName
+
+      override final def toString: String =
+        "ConfigDecoder$" + System.identityHashCode(this)
+    }
+  }
+
   private[ciris] final case class Base64(value: String)
 
   private[ciris] object Base64 {
@@ -425,27 +455,29 @@ object ConfigDecoder {
     private val whitespace: Pattern = Pattern.compile("\\s+")
 
     implicit val stringBase64ConfigDecoder: ConfigDecoder[String, Base64] =
-      ConfigDecoder[String].mapEither { case (key, value) =>
-        def error(trailing: String): ConfigError =
-          ConfigError(key match {
-            case Some(key) => s"Unable to base64 decode ${key.description}$trailing"
-            case None      => s"Unable to base64 decode$trailing"
-          })
+      ConfigDecoder.withTypeName(Some("Base64")) {
+        ConfigDecoder[String].mapEither { case (key, value) =>
+          def error(trailing: String): ConfigError =
+            ConfigError(key match {
+              case Some(key) => s"Unable to base64 decode ${key.description}$trailing"
+              case None      => s"Unable to base64 decode$trailing"
+            })
 
-        try {
-          val trimmed = whitespace.matcher(value).replaceAll("")
-          val decoded = java.util.Base64.getDecoder.decode(trimmed)
-          val utf8 =
-            StandardCharsets.UTF_8
-              .newDecoder()
-              .onMalformedInput(CodingErrorAction.REPORT)
-              .onUnmappableCharacter(CodingErrorAction.REPORT)
-          Right(Base64(utf8.decode(ByteBuffer.wrap(decoded)).toString))
-        } catch {
-          case _: CharacterCodingException =>
-            Left(error(": decoded value is not valid UTF-8"))
-          case e if NonFatal(e) =>
-            Left(error(""))
+          try {
+            val trimmed = whitespace.matcher(value).replaceAll("")
+            val decoded = java.util.Base64.getDecoder.decode(trimmed)
+            val utf8 =
+              StandardCharsets.UTF_8
+                .newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            Right(Base64(utf8.decode(ByteBuffer.wrap(decoded)).toString))
+          } catch {
+            case _: CharacterCodingException =>
+              Left(error(": decoded value is not valid UTF-8"))
+            case e if NonFatal(e) =>
+              Left(error(""))
+          }
         }
       }
   }

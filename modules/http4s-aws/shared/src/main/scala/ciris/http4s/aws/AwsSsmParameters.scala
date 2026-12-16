@@ -167,7 +167,7 @@ object AwsSsmParameters {
           ConfigKey(s"parameter $name from AWS SSM")
 
         ConfigValue
-          .source(key) {
+          .source(key, "String") {
             ConfigValue.eval {
               val request =
                 Uri.fromString(s"https://ssm.$region.amazonaws.com").liftTo[F].map { uri =>
@@ -223,7 +223,7 @@ object AwsSsmParameters {
           ConfigKey(s"parameter $name from AWS SSM")
 
         ConfigValue
-          .source(key) {
+          .source(key, "String") {
             ConfigValue.eval {
               val request =
                 Uri.fromString(s"https://ssm.$region.amazonaws.com").liftTo[F].map { uri =>
