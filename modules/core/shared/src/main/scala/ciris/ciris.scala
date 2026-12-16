@@ -20,19 +20,21 @@ package object ciris extends CirisRuntimePlatform {
   /**
     * Returns a new [[ConfigValue]] for the specified system property.
     */
-  final def prop(name: String): ConfigValue[Effect, String] =
-    ConfigValue.suspend {
-      val key = ConfigKey.prop(name)
-
-      if (name.nonEmpty) {
-        val value = System.getProperty(name)
-        if (value != null) {
-          ConfigValue.loaded(key, value)
+  final def prop(name: String): ConfigValue[Effect, String] = {
+    val key = ConfigKey.prop(name)
+    ConfigValue.source(key) {
+      ConfigValue.suspend {
+        if (name.nonEmpty) {
+          val value = System.getProperty(name)
+          if (value != null) {
+            ConfigValue.loaded(key, value)
+          } else {
+            ConfigValue.missing(key)
+          }
         } else {
           ConfigValue.missing(key)
         }
-      } else {
-        ConfigValue.missing(key)
       }
     }
+  }
 }

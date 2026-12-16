@@ -88,6 +88,12 @@ final class CirisRuntimePlatformSpec
       }
   }
 
+  test("file.path.node") {
+    val path = nonExistingFile
+    val expected = ConfigNode.Key(ConfigKey.file(path, StandardCharsets.UTF_8))
+    assertEquals(file(path).node, expected)
+  }
+
   test("file.path.directory") {
     val path = Files.createTempDirectory("test-")
     path.toFile.deleteOnExit()
@@ -138,5 +144,11 @@ final class CirisRuntimePlatformSpec
         }
         .assert
     }
+  }
+
+  test("file.path.charset.node") {
+    val path = nonExistingFile
+    val charset = StandardCharsets.UTF_16
+    assertEquals(file(path, charset).node, ConfigNode.Key(ConfigKey.file(path, charset)))
   }
 }
