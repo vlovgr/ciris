@@ -56,6 +56,25 @@ Each field lists the keys in the order they are tried, the type, the default, an
 
 Configurations from `cases`, `ifS`, and `select` are rendered as separate tables, with the conditions for when they are used. Branches without keys, like `default(9000)` above, are left out, since there is nothing to configure. Defaults for a combination of values get a footnote, since they are only used when all values are missing. Using `parImapN`, the default is split into a default for each value, as explained for [defaults](defaults.md#compositions).
 
+## Descriptions
+
+Using `describe`, we can add descriptions to fields. A description on a combination of values is used for fields without a description, so a description closer to a key takes precedence.
+
+```scala mdoc:silent
+val database =
+  (
+    env("DATABASE_URL").describe("JDBC URL, like `jdbc:postgresql://localhost/app`"),
+    env("DATABASE_USERNAME"),
+    env("DATABASE_PASSWORD").secret
+  ).parTupled.describe("Credentials for the database")
+```
+
+```scala mdoc:passthrough
+println(database.fields.renderMarkdown)
+```
+
+Descriptions are rendered as markdown, so they can contain code and links.
+
 ## Completeness
 
 When using `flatMap`, the configuration is only partially known before loading. Using `complete`, we can check that all fields are known, for example in a test.

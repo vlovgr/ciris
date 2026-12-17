@@ -52,6 +52,7 @@ private[ciris] object ConfigFields {
   private final case class Rendered(text: String)
 
   private final case class Context(
+    description: Option[String],
     typeName: Option[String],
     default: Option[Pending],
     optional: Boolean,
@@ -61,7 +62,14 @@ private[ciris] object ConfigFields {
 
   private object Context {
     val initial: Context =
-      Context(typeName = None, default = None, optional = false, secret = false, conditions = Nil)
+      Context(
+        description = None,
+        typeName = None,
+        default = None,
+        optional = false,
+        secret = false,
+        conditions = Nil
+      )
   }
 
   private final case class Walked(fields: List[ConfigFieldImpl], complete: Boolean)
@@ -99,6 +107,9 @@ private[ciris] object ConfigFields {
 
       case ConfigNode.Secret(node) =>
         walk(node, context.copy(secret = true))
+
+      case ConfigNode.Described(description, node) =>
+        walk(node, context.copy(description = Some(description)))
 
       case ConfigNode.Mapped(node) =>
         grouped(context)(walk(node, _))
@@ -143,6 +154,7 @@ private[ciris] object ConfigFields {
     val default = if (context.secret) None else context.default
     ConfigFieldImpl(
       keys = List(key),
+      description = context.description,
       typeName = context.typeName,
       defaultValue = default.map(pending => render(pending.value)),
       defaultKeys = default.map(_.keys).getOrElse(Nil),
@@ -236,6 +248,7 @@ private[ciris] object ConfigFields {
       Some(
         ConfigFieldImpl(
           keys = keys,
+          description = fields.flatMap(_.description).headOption,
           typeName = if (typeNames.isEmpty) None else Some(typeNames.mkString(" or ")),
           defaultValue = default.flatMap(_.defaultValue),
           defaultKeys = default.map(field => (keys ++ field.defaultKeys).distinct).getOrElse(Nil),
@@ -317,6 +330,7 @@ private[ciris] object ConfigFields {
         case ConfigNode.Default(_, node)                => go(node)
         case ConfigNode.Optional(node)                  => go(node)
         case ConfigNode.Secret(node)                    => go(node)
+        case ConfigNode.Described(_, node)              => go(node)
         case ConfigNode.Mapped(node)                    => go(node)
         case ConfigNode.IMap(_, node)                   => go(node)
         case ConfigNode.Or(nodes)                       => nodes.flatMap(go)
@@ -414,6 +428,7 @@ private[ciris] object ConfigFields {
     val columns =
       List(
         "Key" -> fields.map(field => keysCell(field.keys)),
+        "Description" -> fields.map(field => field.description.fold("")(singleLine)),
         "Type" -> fields.map(field => field.typeName.fold("")(typeCell)),
         "Default" -> fields.map { field =>
           val footnote = if (split(field)) footnotes.get(field.defaultKeys) else None
@@ -461,6 +476,9 @@ private[ciris] object ConfigFields {
       case key =>
         escapeText(key.description)
     }
+
+  private def singleLine(text: String): String =
+    text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
 
   private def typeCell(typeName: String): String =
     typeName.split(" or ").map(name => code(simpleName(name))).mkString(" or ")

@@ -305,6 +305,56 @@ final class ConfigFieldsSpec extends FunSuite {
     assertEquals(value.fields.toList.map(_.defaultValue), List(Some("a"), Some("b"), Some("c")))
   }
 
+  test("describe") {
+    checkMarkdown(
+      env("API_PORT").as[Int].default(9000).describe("Port the API listens on"),
+      """|| Key                             | Description             | Type  | Default |
+         || ------------------------------- | ----------------------- | ----- | ------- |
+         || Environment variable `API_PORT` | Port the API listens on | `Int` | `9000`  |"""
+    )
+  }
+
+  test("describe.alternatives") {
+    val first = env("A").describe("a").or(prop("b").describe("b"))
+    val outer = env("A").or(prop("b")).describe("c")
+
+    assertEquals(first.fields.toList.map(_.description), List(Some("a")))
+    assertEquals(outer.fields.toList.map(_.description), List(Some("c")))
+  }
+
+  test("describe.composite") {
+    val address =
+      (env("API_HOST").describe("Host of the API"), env("API_PORT").as[Int]).parTupled
+        .describe("Address of the API")
+
+    val port =
+      env("APP_ENV")
+        .as[Environment]
+        .cases(environments) {
+          case Production => env("API_PORT").as[Int].describe("Port of the API")
+          case _          => ConfigValue.default(9000)
+        }
+        .describe("Environment of the application")
+
+    assertEquals(
+      address.fields.toList.map(_.description),
+      List(Some("Host of the API"), Some("Address of the API"))
+    )
+    assertEquals(
+      port.fields.toList.map(_.description),
+      List(Some("Environment of the application"), Some("Port of the API"))
+    )
+  }
+
+  test("describe.markdown") {
+    checkMarkdown(
+      env("MODE").describe("Either `a|b`\nor `c`"),
+      """|| Key                         | Description          | Type     | Required |
+         || --------------------------- | -------------------- | -------- | -------- |
+         || Environment variable `MODE` | Either `a\|b` or `c` | `String` | Yes      |"""
+    )
+  }
+
   test("duplicate") {
     checkMarkdown(
       (env("A"), env("A")).parMapN(_ ++ _),
@@ -520,9 +570,10 @@ final class ConfigFieldsSpec extends FunSuite {
   }
 
   test("toString") {
-    val value = (env("API_PORT").as[Int].default(9000), env("API_KEY").secret).parTupled
+    val value =
+      (env("API_PORT").as[Int].default(9000).describe("Port"), env("API_KEY").secret).parTupled
     val expected =
-      "ConfigFields(ConfigField(environment variable API_PORT, type = Int, default = 9000), ConfigField(environment variable API_KEY, type = String, required, secret))"
+      "ConfigFields(ConfigField(environment variable API_PORT, description = Port, type = Int, default = 9000), ConfigField(environment variable API_KEY, type = String, required, secret))"
     assertEquals(value.fields.toString, expected)
   }
 
