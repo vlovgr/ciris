@@ -8,6 +8,7 @@ package ciris
 
 import cats.syntax.all._
 import munit.FunSuite
+import scala.concurrent.duration._
 
 final class ConfigFieldsSpec extends FunSuite {
   sealed abstract class Environment
@@ -23,12 +24,15 @@ final class ConfigFieldsSpec extends FunSuite {
   def checkMarkdown[A](value: ConfigValue[Effect, A], expected: String): Unit =
     assertEquals(value.fields.renderMarkdown, expected.stripMargin)
 
+  def typeNames[A](value: ConfigValue[Effect, A]): List[Option[String]] =
+    value.fields.toList.map(_.typeName)
+
   test("alt") {
     checkMarkdown(
       env("API_PORT").alt(prop("api.port")).as[Int].default(9000),
-      """|| Key                                                       | Default |
-         || --------------------------------------------------------- | ------- |
-         || Environment variable API_PORT or system property api.port | `9000`  |"""
+      """|| Key                                                       | Type | Default |
+         || --------------------------------------------------------- | ---- | ------- |
+         || Environment variable API_PORT or system property api.port | Int  | `9000`  |"""
     )
   }
 
@@ -45,9 +49,9 @@ final class ConfigFieldsSpec extends FunSuite {
          |
          |**When feature flag is true**
          |
-         || Key                                                       | Required |
-         || --------------------------------------------------------- | -------- |
-         || Environment variable AWS_REGION or AWS region from config | Yes      |"""
+         || Key                                                       | Type   | Required |
+         || --------------------------------------------------------- | ------ | -------- |
+         || Environment variable AWS_REGION or AWS region from config | String | Yes      |"""
     )
   }
 
@@ -60,15 +64,15 @@ final class ConfigFieldsSpec extends FunSuite {
 
     checkMarkdown(
       value,
-      """|| Key                          | Required |
-         || ---------------------------- | -------- |
-         || Environment variable APP_ENV | Yes      |
+      """|| Key                          | Type        | Required |
+         || ---------------------------- | ----------- | -------- |
+         || Environment variable APP_ENV | Environment | Yes      |
          |
          |**When environment variable APP_ENV is Production**
          |
-         || Key                           | Required |
-         || ----------------------------- | -------- |
-         || Environment variable API_PORT | Yes      |"""
+         || Key                           | Type | Required |
+         || ----------------------------- | ---- | -------- |
+         || Environment variable API_PORT | Int  | Yes      |"""
     )
 
     val conditions = value.fields.toList.map(_.conditions.map(c => (c.keys, c.values)))
@@ -80,10 +84,10 @@ final class ConfigFieldsSpec extends FunSuite {
   test("cases.identical") {
     checkMarkdown(
       env("APP_ENV").as[Environment].cases(environments)(_ => env("API_PORT").as[Int]),
-      """|| Key                           | Required |
-         || ----------------------------- | -------- |
-         || Environment variable APP_ENV  | Yes      |
-         || Environment variable API_PORT | Yes      |"""
+      """|| Key                           | Type        | Required |
+         || ----------------------------- | ----------- | -------- |
+         || Environment variable APP_ENV  | Environment | Yes      |
+         || Environment variable API_PORT | Int         | Yes      |"""
     )
   }
 
@@ -96,15 +100,15 @@ final class ConfigFieldsSpec extends FunSuite {
 
     checkMarkdown(
       value,
-      """|| Key                          | Required |
-         || ---------------------------- | -------- |
-         || Environment variable APP_ENV | Yes      |
+      """|| Key                          | Type        | Required |
+         || ---------------------------- | ----------- | -------- |
+         || Environment variable APP_ENV | Environment | Yes      |
          |
          |**When environment variable APP_ENV is Testing or Production**
          |
-         || Key                           | Required |
-         || ----------------------------- | -------- |
-         || Environment variable API_PORT | Yes      |"""
+         || Key                           | Type | Required |
+         || ----------------------------- | ---- | -------- |
+         || Environment variable API_PORT | Int  | Yes      |"""
     )
   }
 
@@ -115,44 +119,44 @@ final class ConfigFieldsSpec extends FunSuite {
   test("default") {
     checkMarkdown(
       env("API_PORT").as[Int].default(9000),
-      """|| Key                           | Default |
-         || ----------------------------- | ------- |
-         || Environment variable API_PORT | `9000`  |"""
+      """|| Key                           | Type | Default |
+         || ----------------------------- | ---- | ------- |
+         || Environment variable API_PORT | Int  | `9000`  |"""
     )
   }
 
   test("default.backtick") {
     checkMarkdown(
       env("A").default("a`b"),
-      """|| Key                    | Default   |
-         || ---------------------- | --------- |
-         || Environment variable A | `` a`b `` |"""
+      """|| Key                    | Type   | Default   |
+         || ---------------------- | ------ | --------- |
+         || Environment variable A | String | `` a`b `` |"""
     )
   }
 
   test("default.empty") {
     checkMarkdown(
       env("A").default(""),
-      """|| Key                    | Default |
-         || ---------------------- | ------- |
-         || Environment variable A | `""`    |"""
+      """|| Key                    | Type   | Default |
+         || ---------------------- | ------ | ------- |
+         || Environment variable A | String | `""`    |"""
     )
   }
 
   test("default.escape") {
     checkMarkdown(
       env("A|B").default("x|y\nz"),
-      """|| Key                       | Default   |
-         || ------------------------- | --------- |
-         || Environment variable A\|B | `x\|y\nz` |"""
+      """|| Key                       | Type   | Default   |
+         || ------------------------- | ------ | --------- |
+         || Environment variable A\|B | String | `x\|y\nz` |"""
     )
   }
 
   test("default.override") {
     val expected =
-      """|| Key                    | Default |
-         || ---------------------- | ------- |
-         || Environment variable A | `y`     |"""
+      """|| Key                    | Type   | Default |
+         || ---------------------- | ------ | ------- |
+         || Environment variable A | String | `y`     |"""
 
     checkMarkdown(env("A").default("x").default("y"), expected)
     checkMarkdown(env("A").or(ConfigValue.default("x")).default("y"), expected)
@@ -164,10 +168,10 @@ final class ConfigFieldsSpec extends FunSuite {
 
     checkMarkdown(
       value,
-      """|| Key                           | Default             |
-         || ----------------------------- | ------------------- |
-         || Environment variable API_PORT | `(9000,localhost)`¹ |
-         || Environment variable API_HOST |                     |
+      """|| Key                           | Type   | Default             |
+         || ----------------------------- | ------ | ------------------- |
+         || Environment variable API_PORT | Int    | `(9000,localhost)`¹ |
+         || Environment variable API_HOST | String |                     |
          |
          |¹ Only when environment variable API_PORT and environment variable API_HOST are missing."""
     )
@@ -180,10 +184,10 @@ final class ConfigFieldsSpec extends FunSuite {
 
     checkMarkdown(
       value,
-      """|| Key                           | Default      |
-         || ----------------------------- | ------------ |
-         || Environment variable API_PORT | `9000`¹      |
-         || Environment variable API_HOST | `localhost`¹ |
+      """|| Key                           | Type   | Default      |
+         || ----------------------------- | ------ | ------------ |
+         || Environment variable API_PORT | Int    | `9000`¹      |
+         || Environment variable API_HOST | String | `localhost`¹ |
          |
          |¹ Only when environment variable API_PORT and environment variable API_HOST are missing."""
     )
@@ -196,9 +200,9 @@ final class ConfigFieldsSpec extends FunSuite {
   test("duplicate") {
     checkMarkdown(
       (env("A"), env("A")).parMapN(_ ++ _),
-      """|| Key                    | Required |
-         || ---------------------- | -------- |
-         || Environment variable A | Yes      |"""
+      """|| Key                    | Type   | Required |
+         || ---------------------- | ------ | -------- |
+         || Environment variable A | String | Yes      |"""
     )
   }
 
@@ -212,9 +216,9 @@ final class ConfigFieldsSpec extends FunSuite {
   test("env") {
     checkMarkdown(
       env("API_KEY"),
-      """|| Key                          | Required |
-         || ---------------------------- | -------- |
-         || Environment variable API_KEY | Yes      |"""
+      """|| Key                          | Type   | Required |
+         || ---------------------------- | ------ | -------- |
+         || Environment variable API_KEY | String | Yes      |"""
     )
   }
 
@@ -227,66 +231,66 @@ final class ConfigFieldsSpec extends FunSuite {
   test("ifS") {
     checkMarkdown(
       env("USE_TLS").as[Boolean].ifS(env("TLS_CERT"), ConfigValue.default("none")),
-      """|| Key                          | Required |
-         || ---------------------------- | -------- |
-         || Environment variable USE_TLS | Yes      |
+      """|| Key                          | Type    | Required |
+         || ---------------------------- | ------- | -------- |
+         || Environment variable USE_TLS | Boolean | Yes      |
          |
          |**When environment variable USE_TLS is true**
          |
-         || Key                           | Required |
-         || ----------------------------- | -------- |
-         || Environment variable TLS_CERT | Yes      |"""
+         || Key                           | Type   | Required |
+         || ----------------------------- | ------ | -------- |
+         || Environment variable TLS_CERT | String | Yes      |"""
     )
   }
 
   test("option") {
     checkMarkdown(
       env("API_TIMEOUT").as[Int].option,
-      """|| Key                              |
-         || -------------------------------- |
-         || Environment variable API_TIMEOUT |"""
+      """|| Key                              | Type |
+         || -------------------------------- | ---- |
+         || Environment variable API_TIMEOUT | Int  |"""
     )
   }
 
   test("option.default") {
     checkMarkdown(
       env("API_TIMEOUT").as[Int].option.default(Some(20)),
-      """|| Key                              | Default |
-         || -------------------------------- | ------- |
-         || Environment variable API_TIMEOUT | `20`    |"""
+      """|| Key                              | Type | Default |
+         || -------------------------------- | ---- | ------- |
+         || Environment variable API_TIMEOUT | Int  | `20`    |"""
     )
   }
 
   test("or") {
     checkMarkdown(
       env("API_PORT").or(prop("api.port")).as[Int].default(9000),
-      """|| Key                                                       | Default |
-         || --------------------------------------------------------- | ------- |
-         || Environment variable API_PORT or system property api.port | `9000`  |"""
+      """|| Key                                                       | Type | Default |
+         || --------------------------------------------------------- | ---- | ------- |
+         || Environment variable API_PORT or system property api.port | Int  | `9000`  |"""
     )
   }
 
   test("or.composite") {
     checkMarkdown(
       (env("API_HOST"), env("API_PORT")).parMapN(_ ++ _).or(env("API_URL")),
-      """|| Key                           | Required |
-         || ----------------------------- | -------- |
-         || Environment variable API_HOST | Yes      |
-         || Environment variable API_PORT | Yes      |
+      """|| Key                           | Type   | Required |
+         || ----------------------------- | ------ | -------- |
+         || Environment variable API_HOST | String | Yes      |
+         || Environment variable API_PORT | String | Yes      |
          |
          |**When environment variable API_HOST and environment variable API_PORT are missing**
          |
-         || Key                          | Required |
-         || ---------------------------- | -------- |
-         || Environment variable API_URL | Yes      |"""
+         || Key                          | Type   | Required |
+         || ---------------------------- | ------ | -------- |
+         || Environment variable API_URL | String | Yes      |"""
     )
   }
 
   test("or.default") {
     val expected =
-      """|| Key                                         | Default |
-         || ------------------------------------------- | ------- |
-         || Environment variable A or system property b | `y`     |"""
+      """|| Key                                         | Type   | Default |
+         || ------------------------------------------- | ------ | ------- |
+         || Environment variable A or system property b | String | `y`     |"""
 
     checkMarkdown(env("A").default("x").or(prop("b").default("y")), expected)
     checkMarkdown(env("A").or(prop("b")).default("y"), expected)
@@ -303,28 +307,28 @@ final class ConfigFieldsSpec extends FunSuite {
 
     checkMarkdown(
       value,
-      """|| Key                              | Default | Required | Secret |
-         || -------------------------------- | ------- | -------- | ------ |
-         || Environment variable API_PORT    | `9000`  |          |        |
-         || Environment variable API_KEY     |         | Yes      | Yes    |
-         || Environment variable API_TIMEOUT |         |          |        |"""
+      """|| Key                              | Type   | Default | Required | Secret |
+         || -------------------------------- | ------ | ------- | -------- | ------ |
+         || Environment variable API_PORT    | Int    | `9000`  |          |        |
+         || Environment variable API_KEY     | String |         | Yes      | Yes    |
+         || Environment variable API_TIMEOUT | Int    |         |          |        |"""
     )
   }
 
   test("secret") {
     checkMarkdown(
       env("API_KEY").secret,
-      """|| Key                          | Required | Secret |
-         || ---------------------------- | -------- | ------ |
-         || Environment variable API_KEY | Yes      | Yes    |"""
+      """|| Key                          | Type   | Required | Secret |
+         || ---------------------------- | ------ | -------- | ------ |
+         || Environment variable API_KEY | String | Yes      | Yes    |"""
     )
   }
 
   test("secret.default") {
     val expected =
-      """|| Key                          | Secret |
-         || ---------------------------- | ------ |
-         || Environment variable API_KEY | Yes    |"""
+      """|| Key                          | Type   | Secret |
+         || ---------------------------- | ------ | ------ |
+         || Environment variable API_KEY | String | Yes    |"""
 
     checkMarkdown(env("API_KEY").secret.default(Secret("key")), expected)
     checkMarkdown(env("API_KEY").redacted.default("key"), expected)
@@ -340,15 +344,15 @@ final class ConfigFieldsSpec extends FunSuite {
 
     checkMarkdown(
       value,
-      """|| Key                       | Required |
-         || ------------------------- | -------- |
-         || Environment variable PORT | Yes      |
+      """|| Key                       | Type   | Required |
+         || ------------------------- | ------ | -------- |
+         || Environment variable PORT | String | Yes      |
          |
          |**When selected by environment variable PORT**
          |
-         || Key                         | Required |
-         || --------------------------- | -------- |
-         || Environment variable OFFSET | Yes      |"""
+         || Key                         | Type   | Required |
+         || --------------------------- | ------ | -------- |
+         || Environment variable OFFSET | String | Yes      |"""
     )
   }
 
@@ -361,7 +365,58 @@ final class ConfigFieldsSpec extends FunSuite {
   test("toString") {
     val value = (env("API_PORT").as[Int].default(9000), env("API_KEY").secret).parTupled
     val expected =
-      "ConfigFields(ConfigField(environment variable API_PORT, default = 9000), ConfigField(environment variable API_KEY, required, secret))"
+      "ConfigFields(ConfigField(environment variable API_PORT, type = Int, default = 9000), ConfigField(environment variable API_KEY, type = String, required, secret))"
     assertEquals(value.fields.toString, expected)
+  }
+
+  test("typeName.alternatives") {
+    val timeout =
+      env("TIMEOUT").as[FiniteDuration].or(env("TIMEOUT_SECONDS").as[Int].map(_.seconds))
+
+    assertEquals(typeNames(env("A").as[Int].or(prop("b").as[Int])), List(Some("Int")))
+    assertEquals(typeNames(timeout), List(Some("FiniteDuration or Int")))
+  }
+
+  test("typeName.base64") {
+    assertEquals(typeNames(env("A").base64), List(Some("Base64")))
+  }
+
+  test("typeName.mapped") {
+    assertEquals(typeNames(env("A").as[Int].map(_ + 1)), List(Some("Int")))
+    assertEquals(typeNames(env("A").map(_.trim).as[Int]), List(Some("String")))
+  }
+
+  test("typeName.outermost") {
+    val even = ConfigDecoder[Int].mapOption("Even")(Some(_).filter(_ % 2 == 0))
+    val doubled = ConfigDecoder[Int].map(_ * 2)
+
+    assertEquals(typeNames(env("A").as[Int].as(even)), List(Some("Even")))
+    assertEquals(typeNames(env("A").as[Int].as(doubled)), List(Some("Int")))
+  }
+
+  test("typeName.source") {
+    val key = ConfigKey("a")
+    val typed = ConfigValue.source(key, "Port")(ConfigValue.missing[Int](key))
+    val untyped = ConfigValue.source(key)(ConfigValue.missing[Int](key))
+
+    assertEquals(typeNames(env("A")), List(Some("String")))
+    assertEquals(typeNames(prop("a")), List(Some("String")))
+    assertEquals(typeNames(typed), List(Some("Port")))
+    assertEquals(typeNames(untyped), List(None))
+    assertEquals(typeNames(ConfigValue.missing[String](key)), List(None))
+  }
+
+  test("typeName.simplified") {
+    val typeName =
+      s"eu.timepit.refined.api.Refined$$package.Refined[scala.Int, eu.timepit.refined.numeric.Greater[0]]"
+    val value = env("A").as(ConfigDecoder[String].mapOption(typeName)(_ => None: Option[Int]))
+
+    assertEquals(typeNames(value), List(Some(typeName)))
+    checkMarkdown(
+      value,
+      """|| Key                    | Type                     | Required |
+         || ---------------------- | ------------------------ | -------- |
+         || Environment variable A | Refined[Int, Greater[0]] | Yes      |"""
+    )
   }
 }

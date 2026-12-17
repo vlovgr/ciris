@@ -22,7 +22,7 @@ package object ciris extends CirisRuntimePlatform {
     */
   final def prop(name: String): ConfigValue[Effect, String] = {
     val key = ConfigKey.prop(name)
-    ConfigValue.source(key) {
+    ConfigValue.source(key, "String") {
       ConfigValue.suspend {
         if (name.nonEmpty) {
           val value = System.getProperty(name)

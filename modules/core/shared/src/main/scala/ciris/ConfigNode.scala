@@ -14,9 +14,10 @@ private[ciris] sealed abstract class ConfigNode
 private[ciris] object ConfigNode {
 
   /**
-    * Value loaded from a source with the specified key.
+    * Value loaded from a source with the specified key,
+    * and an optional name of the type of loaded values.
     */
-  final case class Key(key: ConfigKey) extends ConfigNode
+  final case class Key(key: ConfigKey, typeName: Option[String]) extends ConfigNode
 
   /**
     * Value which is always the specified default value.
@@ -128,9 +129,9 @@ private[ciris] object ConfigNode {
   def fromEntry[A](entry: ConfigEntry[A]): ConfigNode =
     entry match {
       case ConfigEntry.Default(_, value)                => Constant(value)
-      case ConfigEntry.Failed(ConfigError.Missing(key)) => Key(key)
+      case ConfigEntry.Failed(ConfigError.Missing(key)) => Key(key, None)
       case ConfigEntry.Failed(_)                        => Failed
-      case ConfigEntry.Loaded(_, Some(key), _)          => Key(key)
+      case ConfigEntry.Loaded(_, Some(key), _)          => Key(key, None)
       case ConfigEntry.Loaded(_, None, _)               => Unknown
     }
 }

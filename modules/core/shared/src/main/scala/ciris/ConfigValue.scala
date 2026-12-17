@@ -723,7 +723,19 @@ object ConfigValue {
     * @group Create
     */
   final def source[F[_], A](key: ConfigKey)(value: => ConfigValue[F, A]): ConfigValue[F, A] =
-    withNode(ConfigNode.Key(key))(value)
+    withNode(ConfigNode.Key(key, None))(value)
+
+  /**
+    * Returns a new [[ConfigValue]] which loads the specified
+    * value, while describing it as a value of the specified
+    * type for the specified key, without loading the value.
+    *
+    * @group Create
+    */
+  final def source[F[_], A](key: ConfigKey, typeName: String)(
+    value: => ConfigValue[F, A]
+  ): ConfigValue[F, A] =
+    withNode(ConfigNode.Key(key, Some(typeName)))(value)
 
   /**
     * Returns a new [[ConfigValue]] which suspends loading

@@ -17,6 +17,11 @@ sealed abstract class ConfigField {
   def keys: List[ConfigKey]
 
   /**
+    * Returns the name of the type the field is decoded to, if known.
+    */
+  def typeName: Option[String]
+
+  /**
     * Returns the default value, unless the field is secret.
     */
   def defaultValue: Option[String]
@@ -49,6 +54,7 @@ sealed abstract class ConfigField {
 private[ciris] object ConfigField {
   final case class ConfigFieldImpl(
     keys: List[ConfigKey],
+    typeName: Option[String],
     defaultValue: Option[String],
     defaultKeys: List[ConfigKey],
     optional: Boolean,
@@ -56,12 +62,14 @@ private[ciris] object ConfigField {
     conditions: List[ConfigCondition]
   ) extends ConfigField {
     override final def toString: String = {
+      val decoded = typeName.map(name => s"type = $name").toList
       val default = defaultValue.map(value => s"default = $value").toList
       val required = if (optional) Nil else List("required")
       val sensitive = if (secret) List("secret") else Nil
       val when = conditions.map(condition => s"when ${condition.description}")
       val parts =
-        keys.map(_.description).mkString(" or ") :: default ++ required ++ sensitive ++ when
+        keys.map(_.description).mkString(" or ") ::
+          decoded ++ default ++ required ++ sensitive ++ when
       parts.mkString("ConfigField(", ", ", ")")
     }
   }

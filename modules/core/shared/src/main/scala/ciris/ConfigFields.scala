@@ -9,6 +9,7 @@ package ciris
 import ciris.ConfigCondition.ConfigConditionImpl
 import ciris.ConfigField.ConfigFieldImpl
 import ciris.internal.uncapitalize
+import java.util.regex.Pattern
 
 /**
   * Fields of a configuration, which are known without loading the configuration.
@@ -49,6 +50,7 @@ private[ciris] object ConfigFields {
   private final case class Pending(value: Any, keys: List[ConfigKey])
 
   private final case class Context(
+    typeName: Option[String],
     default: Option[Pending],
     optional: Boolean,
     secret: Boolean,
@@ -57,15 +59,16 @@ private[ciris] object ConfigFields {
 
   private object Context {
     val initial: Context =
-      Context(default = None, optional = false, secret = false, conditions = Nil)
+      Context(typeName = None, default = None, optional = false, secret = false, conditions = Nil)
   }
 
   private final case class Walked(fields: List[ConfigFieldImpl], complete: Boolean)
 
   private def walk(node: ConfigNode, context: Context): Walked =
     node match {
-      case ConfigNode.Key(key) =>
-        Walked(List(field(key, context)), complete = true)
+      case ConfigNode.Key(key, typeName) =>
+        val typed = context.copy(typeName = context.typeName.orElse(typeName))
+        Walked(List(field(key, typed)), complete = true)
 
       case ConfigNode.Constant(_) | ConfigNode.Failed =>
         Walked(Nil, complete = true)
@@ -73,8 +76,8 @@ private[ciris] object ConfigFields {
       case ConfigNode.Unknown =>
         Walked(Nil, complete = false)
 
-      case ConfigNode.As(_, node) =>
-        walk(node, context)
+      case ConfigNode.As(decoder, node) =>
+        walk(node, context.copy(typeName = context.typeName.orElse(decoder.typeName)))
 
       case ConfigNode.Default(value, node) =>
         val default = context.default.orElse(Some(Pending(value, keysOf(node))))
@@ -101,10 +104,11 @@ private[ciris] object ConfigFields {
       case ConfigNode.Tupled(left, right) =>
         context.default match {
           case Some(Pending((a, b), keys)) =>
+            val inner = context.copy(typeName = None)
             combine(
               List(
-                walk(left, context.copy(default = Some(Pending(a, keys)))),
-                walk(right, context.copy(default = Some(Pending(b, keys))))
+                walk(left, inner.copy(default = Some(Pending(a, keys)))),
+                walk(right, inner.copy(default = Some(Pending(b, keys))))
               )
             )
           case _ =>
@@ -128,6 +132,7 @@ private[ciris] object ConfigFields {
     val default = if (context.secret) None else context.default
     ConfigFieldImpl(
       keys = List(key),
+      typeName = context.typeName,
       defaultValue = default.map(pending => render(pending.value)),
       defaultKeys = default.map(_.keys).getOrElse(Nil),
       optional = context.optional || context.default.isDefined,
@@ -136,10 +141,11 @@ private[ciris] object ConfigFields {
     )
   }
 
-  private def grouped(context: Context)(f: Context => Walked): Walked =
+  private def grouped(context: Context)(f: Context => Walked): Walked = {
+    val inner = context.copy(typeName = None)
     context.default match {
       case Some(default) =>
-        val walked = f(context.copy(default = None, optional = true))
+        val walked = f(inner.copy(default = None, optional = true))
         walked.fields match {
           case first :: rest if !first.secret =>
             val value = Some(render(default.value))
@@ -150,8 +156,9 @@ private[ciris] object ConfigFields {
             walked
         }
       case None =>
-        f(context)
+        f(inner)
     }
+  }
 
   private def alternatives(nodes: List[ConfigNode], context: Context): Walked = {
     val constants = nodes.collect { case ConfigNode.Constant(value) => value }
@@ -196,11 +203,13 @@ private[ciris] object ConfigFields {
     if (fields.isEmpty) None
     else {
       val keys = fields.flatMap(_.keys).distinct
+      val typeNames = fields.flatMap(_.typeName).distinct
       val secret = fields.exists(_.secret)
       val default = if (secret) None else fields.filter(_.defaultValue.isDefined).lastOption
       Some(
         ConfigFieldImpl(
           keys = keys,
+          typeName = if (typeNames.isEmpty) None else Some(typeNames.mkString(" or ")),
           defaultValue = default.flatMap(_.defaultValue),
           defaultKeys = default.map(field => (keys ++ field.defaultKeys).distinct).getOrElse(Nil),
           optional = fields.exists(_.optional),
@@ -268,7 +277,7 @@ private[ciris] object ConfigFields {
   private def keysOf(node: ConfigNode): List[ConfigKey] = {
     def go(node: ConfigNode): List[ConfigKey] =
       node match {
-        case ConfigNode.Key(key)                        => List(key)
+        case ConfigNode.Key(key, _)                     => List(key)
         case ConfigNode.Constant(_) | ConfigNode.Failed => Nil
         case ConfigNode.Unknown                         => Nil
         case ConfigNode.As(_, node)                     => go(node)
@@ -350,6 +359,7 @@ private[ciris] object ConfigFields {
     val columns =
       List(
         "Key" -> fields.map(field => escape(keysCell(field.keys))),
+        "Type" -> fields.map(field => field.typeName.fold("")(name => escape(simpleName(name)))),
         "Default" -> fields.map { field =>
           val footnote = if (split(field)) footnotes.get(field.defaultKeys) else None
           field.defaultValue.fold("")(code) + footnote.fold("")(superscript)
@@ -397,6 +407,12 @@ private[ciris] object ConfigFields {
 
   private def escape(cell: String): String =
     cell.replace("|", "\\|")
+
+  private val packagePrefix: Pattern =
+    Pattern.compile("\\b(?:[a-z]\\w*\\.|\\w+[$]package\\.)+")
+
+  private def simpleName(typeName: String): String =
+    packagePrefix.matcher(typeName).replaceAll("")
 
   private def superscript(footnote: Int): String =
     footnote.toString.map(digit => "⁰¹²³⁴⁵⁶⁷⁸⁹".charAt(digit - '0'))

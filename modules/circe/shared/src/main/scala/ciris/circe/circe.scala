@@ -17,7 +17,7 @@ package object circe {
   final def circeConfigDecoder[A](
     typeName: String
   )(implicit decoder: Decoder[A]): ConfigDecoder[String, A] =
-    ConfigDecoder[String].mapEither { (key, value) =>
+    ConfigDecoder.withTypeName(Some(typeName))(ConfigDecoder[String].mapEither { (key, value) =>
       def decodeError(json: Json, decodingFailure: DecodingFailure): ConfigError = {
         def message(valueShown: Option[String], decodingFailureMessage: Option[String]): String = {
           def trailingDecodingFailureMessage =
@@ -74,7 +74,7 @@ package object circe {
         json <- parse(value).leftMap(parseError)
         a <- json.as[A].leftMap(decodeError(json, _))
       } yield a
-    }
+    })
 
   implicit final val jsonConfigDecoder: ConfigDecoder[String, Json] =
     circeConfigDecoder("Json")

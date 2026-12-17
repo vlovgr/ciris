@@ -341,4 +341,63 @@ final class ConfigDecoderSpec extends DisciplineSuite with Generators {
       actual.leftMap(_.messages) == Left(Chain.one(expected))
     }
   }
+
+  test("ConfigDecoder.typeName") {
+    assertEquals(ConfigDecoder[String].typeName, None)
+    assertEquals(ConfigDecoder[String].mapOption("A")(Some(_)).typeName, Some("A"))
+    assertEquals(ConfigDecoder[String].collect("B") { case s => s }.typeName, Some("B"))
+    assertEquals(ConfigDecoder[String].as[Int].typeName, Some("Int"))
+    assertEquals(ConfigDecoder[String, Int].as(ConfigDecoder[Int]).typeName, None)
+  }
+
+  test("ConfigDecoder.typeName.dropped") {
+    val decoder = ConfigDecoder[String, Int]
+    assertEquals(decoder.map(_ + 1).typeName, None)
+    assertEquals(decoder.mapEither((_, i) => Right(i)).typeName, None)
+    assertEquals(decoder.flatMap(_ => decoder).typeName, None)
+  }
+
+  test("ConfigDecoder.typeName.instances") {
+    val typeNames =
+      List(
+        ConfigDecoder[String, BigDecimal].typeName,
+        ConfigDecoder[String, BigInt].typeName,
+        ConfigDecoder[String, Boolean].typeName,
+        ConfigDecoder[String, Byte].typeName,
+        ConfigDecoder[String, Char].typeName,
+        ConfigDecoder[String, Double].typeName,
+        ConfigDecoder[String, Duration].typeName,
+        ConfigDecoder[String, FiniteDuration].typeName,
+        ConfigDecoder[String, Float].typeName,
+        ConfigDecoder[String, Int].typeName,
+        ConfigDecoder[String, Long].typeName,
+        ConfigDecoder[String, Short].typeName
+      )
+
+    val expected =
+      List(
+        "BigDecimal",
+        "BigInt",
+        "Boolean",
+        "Byte",
+        "Char",
+        "Double",
+        "Duration",
+        "FiniteDuration",
+        "Float",
+        "Int",
+        "Long",
+        "Short"
+      )
+
+    assertEquals(typeNames, expected.map(Some(_)))
+  }
+
+  test("ConfigDecoder.typeName.kept") {
+    val decoder = ConfigDecoder[String, Int]
+    assertEquals(decoder.redacted.typeName, Some("Int"))
+    assertEquals(decoder.contramap[String](_.trim).typeName, Some("Int"))
+    assertEquals(ConfigDecoder[Secret[String], Int].typeName, Some("Int"))
+    assertEquals(ConfigDecoder[String, Secret[Int]].typeName, Some("Int"))
+  }
 }

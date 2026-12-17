@@ -47,6 +47,11 @@ final class CirceSpec extends CatsEffectSuite {
     )
   }
 
+  test("circeConfigDecoder.typeName") {
+    val fields = env("A").as[Int](circeConfigDecoder("Int")).fields
+    assertEquals(fields.toList.map(_.typeName), List(Some("Int")))
+  }
+
   test("jsonConfigDecoder.success") {
     default("123")
       .as[Json]
@@ -81,6 +86,10 @@ final class CirceSpec extends CatsEffectSuite {
       ConfigValue.loaded(ConfigKey("key"), "abc").as[Json].redacted,
       "Key cannot be parsed as json"
     )
+  }
+
+  test("jsonConfigDecoder.typeName") {
+    assertEquals(env("A").as[Json].fields.toList.map(_.typeName), List(Some("Json")))
   }
 
   test("secretDecoder") {

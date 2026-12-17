@@ -17,7 +17,7 @@ private[ciris] trait CirisRuntimePlatform {
     */
   final def env(name: String): ConfigValue[Effect, String] = {
     val key = ConfigKey.env(name)
-    ConfigValue.source(key) {
+    ConfigValue.source(key, "String") {
       ConfigValue.suspend {
         val value = System.getenv(name)
 
@@ -57,7 +57,7 @@ private[ciris] trait CirisRuntimePlatform {
     */
   final def file(path: Path, charset: Charset): ConfigValue[Effect, String] = {
     val key = ConfigKey.file(path, charset)
-    ConfigValue.source(key) {
+    ConfigValue.source(key, "String") {
       ConfigValue.blocking {
         try {
           val bytes = Files.readAllBytes(path)
