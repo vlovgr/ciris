@@ -11,8 +11,8 @@ import cats.FlatMap
 import cats.effect.IO
 import cats.effect.kernel.Resource
 import cats.syntax.all._
-import ciris.ConfigNode.{Alt, As, Constant, Default, Dynamic, Failed, Key, Mapped}
-import ciris.ConfigNode.{Optional, Or, Product, Tupled, Unknown}
+import ciris.ConfigNode.{Alt, As, Cases, Constant, Default, Dynamic, Failed, Key, Mapped}
+import ciris.ConfigNode.{Optional, Or, Product, Select, Tupled, Unknown}
 import munit.FunSuite
 
 final class ConfigNodeSpec extends FunSuite {
@@ -103,6 +103,20 @@ final class ConfigNodeSpec extends FunSuite {
     }
   }
 
+  test("ConfigValue#cases") {
+    val value = loaded.cases(List("a", "b")) {
+      case "a" => loaded2
+      case _   => loaded3
+    }
+
+    val expected = Cases(Key(key), List(("a", Key(key2)), ("b", Key(key3))))
+    assertEquals(value.node, expected)
+  }
+
+  test("ConfigValue#cases.empty") {
+    assertEquals(loaded.cases(Nil)(_ => loaded2).node, Cases(Key(key), Nil))
+  }
+
   test("ConfigValue#covary") {
     assertEquals(loaded.covary[IO].node, Key(key))
   }
@@ -130,6 +144,13 @@ final class ConfigNodeSpec extends FunSuite {
 
   test("ConfigValue#flatMap") {
     assertEquals(loaded.flatMap(_ => loaded2).node, Dynamic(Key(key)))
+  }
+
+  test("ConfigValue#ifS") {
+    val value = loaded.as[Boolean].ifS(loaded2, loaded3)
+    val condition = As(ConfigDecoder.stringBooleanConfigDecoder, Key(key))
+    val expected = Cases(condition, List((true, Key(key2)), (false, Key(key3))))
+    assertEquals(value.node, expected)
   }
 
   test("ConfigValue#map") {
@@ -163,6 +184,11 @@ final class ConfigNodeSpec extends FunSuite {
     assertEquals(loaded.secret.node, ConfigNode.Secret(Key(key)))
   }
 
+  test("ConfigValue#select") {
+    val value = loaded.map(_.asLeft[String]).select(loaded2.map(a => (b: String) => a ++ b))
+    assertEquals(value.node, Select(Mapped(Key(key)), Mapped(Key(key2))))
+  }
+
   test("ConfigValue#useOnceSecret") {
     assertEquals(loaded.map(_.toCharArray).useOnceSecret.node, ConfigNode.Secret(Mapped(Key(key))))
   }
@@ -191,6 +217,13 @@ final class ConfigNodeSpec extends FunSuite {
     val ff = ConfigValue.default((a: String, b: String) => a ++ b)
     val value = FlatMap[ConfigValue[Effect, *]].ap2(ff)(loaded, loaded2)
     assertEquals(value.node, Product(List(ff.node, Key(key), Key(key2))))
+  }
+
+  test("FlatMap.ifM") {
+    val value = loaded.as[Boolean].ifM(loaded2, loaded3)
+    val condition = As(ConfigDecoder.stringBooleanConfigDecoder, Key(key))
+    val expected = Cases(condition, List((true, Key(key2)), (false, Key(key3))))
+    assertEquals(value.node, expected)
   }
 
   test("FlatMap.map2") {

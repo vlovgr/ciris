@@ -100,6 +100,30 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   def checkLoadFail[A](actual: ConfigValue[IO, A]): IO[Unit] =
     actual.load.attempt.map(_.isLeft).assert
 
+  def unexpected[A]: ConfigValue[IO, A] =
+    ConfigValue.eval(IO.raiseError[ConfigValue[IO, A]](new IllegalStateException("unexpected")))
+
+  val sequential
+    : List[(String, ConfigValue[IO, String], ConfigValue[IO, String], ConfigValue[IO, String])] =
+    List(
+      ("default >> default", default, default2, defaultWith(ConfigError.Empty, defaultValue2)),
+      ("default >> failed", default, failed, failed),
+      ("default >> loaded", default, loaded, loadedWith(ConfigError.Loaded, None, loadedValue)),
+      ("default >> missing", default, missing, missing),
+      ("failed >> default", failed, default, failed),
+      ("failed >> failed", failed, failed2, failed),
+      ("failed >> loaded", failed, loaded, failed),
+      ("failed >> missing", failed, missing, failed),
+      ("loaded >> default", loaded, default, loadedWith(ConfigError.Loaded, None, defaultValue)),
+      ("loaded >> failed", loaded, failed, failedWith(ConfigError.Loaded.and(failedError))),
+      ("loaded >> loaded", loaded, loaded2, loadedWith(ConfigError.Loaded, None, loadedValue2)),
+      ("loaded >> missing", loaded, missing, failedWith(ConfigError.Loaded.and(missingError))),
+      ("missing >> default", missing, default, missing),
+      ("missing >> failed", missing, failed, missing),
+      ("missing >> loaded", missing, loaded, missing),
+      ("missing >> missing", missing, missing2, missing)
+    )
+
   test("ConfigValue.alt.loaded alt loaded") {
     check(loaded.alt(loaded2), loaded)
   }
@@ -322,6 +346,26 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
 
   test("ConfigValue.attempt.missing") {
     checkAttempt(missing, Left(missingError))
+  }
+
+  sequential.foreach { case (name, first, second, expected) =>
+    test(s"ConfigValue.cases.$name") {
+      check(first.cases(List(defaultValue, loadedValue))(_ => second), expected)
+    }
+  }
+
+  test("ConfigValue.cases.case") {
+    val value =
+      loaded.cases[IO, String](List(defaultValue, loadedValue)) {
+        case `loadedValue` => loaded2
+        case _             => unexpected
+      }
+
+    check(value, loadedWith(ConfigError.Loaded, None, loadedValue2))
+  }
+
+  test("ConfigValue.cases.unspecified") {
+    check(loaded.cases(Nil)(_ => loaded2), loadedWith(ConfigError.Loaded, None, loadedValue2))
   }
 
   test("ConfigValue.default.default") {
@@ -597,6 +641,13 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
 
   test("ConfigValue.flatMap.missing >> missing") {
     check(missing >> missing2, missing)
+  }
+
+  sequential.foreach { case (name, first, second, expected) =>
+    test(s"ConfigValue.ifS.$name") {
+      check(first.map(_ => true).ifS(second, unexpected), expected) >>
+        check(first.map(_ => false).ifS(unexpected, second), expected)
+    }
   }
 
   test("ConfigValue.load.default") {
@@ -956,6 +1007,31 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
 
   test("ConfigValue.secret.missing") {
     check(missing.secret, missing.asInstanceOf[ConfigValue[IO, Secret[String]]])
+  }
+
+  sequential.foreach { case (name, first, second, expected) =>
+    test(s"ConfigValue.select.$name") {
+      check(first.map(_.asLeft[String]).select(second.map(b => (_: String) => b)), expected)
+    }
+  }
+
+  test("ConfigValue.select.default right") {
+    check(default.map(_.asRight[String]).select(unexpected[String => String]), default)
+  }
+
+  test("ConfigValue.select.failed right") {
+    check(failed.map(_.asRight[String]).select(unexpected[String => String]), failed)
+  }
+
+  test("ConfigValue.select.loaded right") {
+    check(
+      loaded.map(_.asRight[String]).select(unexpected[String => String]),
+      loadedWith(ConfigError.Loaded, None, loadedValue)
+    )
+  }
+
+  test("ConfigValue.select.missing right") {
+    check(missing.map(_.asRight[String]).select(unexpected[String => String]), missing)
   }
 
   def base64(s: String): String =

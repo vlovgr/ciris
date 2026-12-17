@@ -80,6 +80,16 @@ private[ciris] object ConfigNode {
   final case class Product(nodes: List[ConfigNode]) extends ConfigNode
 
   /**
+    * Value which uses the specified value if the condition is `Left`.
+    */
+  final case class Select(condition: ConfigNode, whenLeft: ConfigNode) extends ConfigNode
+
+  /**
+    * Value which uses one of the specified values depending on the condition.
+    */
+  final case class Cases(condition: ConfigNode, cases: List[(Any, ConfigNode)]) extends ConfigNode
+
+  /**
     * Value loaded using `flatMap`, where any further values
     * depend on the specified value and are not known.
     */
