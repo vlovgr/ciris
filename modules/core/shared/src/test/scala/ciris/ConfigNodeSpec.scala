@@ -223,6 +223,13 @@ final class ConfigNodeSpec extends FunSuite {
     )
   }
 
+  test("ConfigValue#whenS") {
+    val value = loaded.as[Boolean].whenS(loaded2)
+    val condition = As(ConfigDecoder.stringBooleanConfigDecoder, Key(key, None))
+    val expected = Cases(condition, List((true, Mapped(Key(key2, None))), (false, Constant(None))))
+    assertEquals(value.node, expected)
+  }
+
   test("ConfigValue#combinators") {
     val value = loaded.as[Int].default(1).secret
     val expected =

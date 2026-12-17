@@ -958,6 +958,21 @@ final class ConfigFieldsSpec extends FunSuite {
          || Environment variable `A` | `Environment` | Yes      |"""
     )
   }
+
+  test("whenS") {
+    checkMarkdown(
+      env("USE_TLS").as[Boolean].whenS(env("TLS_CERT")),
+      """|| Key                            | Type      | Required |
+         || ------------------------------ | --------- | -------- |
+         || Environment variable `USE_TLS` | `Boolean` | Yes      |
+         |
+         |When environment variable `USE_TLS` is `true`:
+         |
+         || Key                             | Type     | Required |
+         || ------------------------------- | -------- | -------- |
+         || Environment variable `TLS_CERT` | `String` | Yes      |"""
+    )
+  }
 }
 
 object ConfigFieldsSpec {

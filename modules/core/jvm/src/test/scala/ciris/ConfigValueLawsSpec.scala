@@ -104,6 +104,12 @@ final class ConfigValueLawsSpec extends DisciplineSuite with Generators {
     }
   }
 
+  property("ConfigValue.whenS.flatMap consistency") {
+    forAll { (x: ConfigValue[IO, Boolean], t: ConfigValue[IO, String]) =>
+      x.whenS(t) <-> x.flatMap(if (_) t.map(_.some) else ConfigValue.default(none[String]))
+    }
+  }
+
   property("ConfigValue.imap.map consistency") {
     forAll { (x: ConfigValue[IO, String], f: String => String, g: String => String) =>
       x.imap(f)(g) <-> x.map(f)

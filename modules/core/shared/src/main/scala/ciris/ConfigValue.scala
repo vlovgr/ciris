@@ -575,6 +575,15 @@ sealed abstract class ConfigValue[+F[_], A] {
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
     }
+
+  /**
+    * Returns a new [[ConfigValue]] which loads the specified
+    * value if the value is `true`, and otherwise `None`.
+    */
+  final def whenS[G[x] >: F[x], B](value: => ConfigValue[G, B])(
+    implicit ev: A <:< Boolean
+  ): ConfigValue[G, Option[B]] =
+    ifS[G, Option[B]](value.map[Option[B]](Some(_)), ConfigValue.default(Option.empty[B]))
 }
 
 /**

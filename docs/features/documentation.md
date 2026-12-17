@@ -54,7 +54,7 @@ println(described.fields.renderMarkdown)
 
 Each field lists the keys in the order they are tried, the type, the default, and whether the value is required or secret. Types come from decoders, like the name given to `mapOption`, and from sources. Defaults, and values in conditions, are shown as they would be configured, using [codecs](decoding.md#codecs). Defaults of secrets are never shown.
 
-Configurations from `cases`, `ifS`, and `select` are rendered as separate tables, with the conditions for when they are used. Branches without keys, like `default(9000)` above, are left out, since there is nothing to configure. Defaults for a combination of values get a footnote, since they are only used when all values are missing. Using `parImapN`, the default is split into a default for each value, as explained for [defaults](defaults.md#compositions).
+Configurations from `cases`, `ifS`, `whenS`, and `select` are rendered as separate tables, with the conditions for when they are used. Branches without keys, like `default(9000)` above, are left out, since there is nothing to configure. Defaults for a combination of values get a footnote, since they are only used when all values are missing. Using `parImapN`, the default is split into a default for each value, as explained for [defaults](defaults.md#compositions).
 
 ## Descriptions
 
