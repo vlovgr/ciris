@@ -7,13 +7,13 @@
 package ciris
 
 import cats.effect.IO
-import munit.{CatsEffectSuite, ScalaCheckEffectSuite}
 import org.scalacheck.Arbitrary.arbitrary
-import org.scalacheck.effect.PropF
 import org.scalacheck.Gen
 import scala.scalajs.js
+import weaver.SimpleIOSuite
+import weaver.scalacheck.Checkers
 
-final class CirisRuntimePlatformSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
+object CirisRuntimePlatformSuite extends SimpleIOSuite with Checkers {
   test("env") {
     val processEnv: js.Dictionary[Any] =
       js.Dynamic.global.process.env.asInstanceOf[js.Dictionary[Any]]
@@ -27,21 +27,20 @@ final class CirisRuntimePlatformSpec extends CatsEffectSuite with ScalaCheckEffe
         arbitrary[String]
       )
 
-    PropF.forAllF(envGen) { name =>
+    forall(envGen) { name =>
       val description = ConfigKey.env(name).description
       env(name)
         .to[IO]
         .use {
           case ConfigEntry.Loaded(ConfigError.Loaded, Some(ConfigKey(`description`)), value) =>
-            IO(getenv(name).contains(value))
+            IO(expect(getenv(name).contains(value)))
 
           case ConfigEntry.Failed(ConfigError.Missing(ConfigKey(`description`))) =>
-            IO(getenv(name).isEmpty)
+            IO(expect(getenv(name).isEmpty))
 
-          case _ =>
-            IO.pure(false)
+          case entry =>
+            IO.pure(failure(s"unexpected entry $entry"))
         }
-        .assert
     }
   }
 }

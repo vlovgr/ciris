@@ -7,22 +7,23 @@
 package ciris
 
 import cats.effect.IO
-import cats.syntax.all._
-import munit.{CatsEffectSuite, ScalaCheckEffectSuite}
 import org.scalacheck.Arbitrary.arbitrary
-import org.scalacheck.effect.PropF
 import org.scalacheck.Gen
+import weaver.SimpleIOSuite
+import weaver.scalacheck.Checkers
 
-final class CirisSpec extends CatsEffectSuite with ScalaCheckEffectSuite with Generators {
+object CirisSuite extends SimpleIOSuite with Checkers with Generators {
   test("default") {
-    PropF.forAllF { (value: String) =>
+    forall { (value: String) =>
       default(value)
         .to[IO]
         .use {
-          case ConfigEntry.Default(ConfigError.Empty, default) => IO.pure(default === value)
-          case _                                               => IO.pure(false)
+          case ConfigEntry.Default(ConfigError.Empty, default) =>
+            IO.pure(expect.eql(value, default))
+
+          case entry =>
+            IO.pure(failure(s"unexpected entry $entry"))
         }
-        .assert
     }
   }
 
@@ -33,21 +34,20 @@ final class CirisSpec extends CatsEffectSuite with ScalaCheckEffectSuite with Ge
         arbitrary[String]
       )
 
-    PropF.forAllF(propGen) { name =>
+    forall(propGen) { name =>
       val description = ConfigKey.prop(name).description
       prop(name)
         .to[IO]
         .use {
           case ConfigEntry.Loaded(ConfigError.Loaded, Some(ConfigKey(`description`)), value) =>
-            IO(sys.props.get(name).contains(value))
+            IO(expect(sys.props.get(name).contains(value)))
 
           case ConfigEntry.Failed(ConfigError.Missing(ConfigKey(`description`))) =>
-            IO(name.isEmpty || !sys.props.contains(name))
+            IO(expect(name.isEmpty || !sys.props.contains(name)))
 
-          case _ =>
-            IO.pure(false)
+          case entry =>
+            IO.pure(failure(s"unexpected entry $entry"))
         }
-        .assert
     }
   }
 }

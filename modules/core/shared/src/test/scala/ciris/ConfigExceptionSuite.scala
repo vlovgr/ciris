@@ -7,20 +7,21 @@
 package ciris
 
 import cats.kernel.laws.discipline.EqTests
-import cats.syntax.all._
-import org.scalacheck.Prop.forAll
+import weaver.SimpleIOSuite
+import weaver.discipline.Discipline
+import weaver.scalacheck.Checkers
 
-final class ConfigExceptionSpec extends DisciplineSuite with Generators {
+object ConfigExceptionSuite extends SimpleIOSuite with Checkers with Discipline with Generators {
   checkAll("ConfigException", EqTests[ConfigException].eqv)
 
-  property("ConfigException.error") {
-    forAll { (error: ConfigError) =>
-      ConfigException(error).error === error
+  test("ConfigException.error") {
+    forall { (error: ConfigError) =>
+      expect.eql(error, ConfigException(error).error)
     }
   }
 
-  property("ConfigException.message.contains") {
-    forAll { (exception: ConfigException) =>
+  test("ConfigException.message.contains") {
+    forall { (exception: ConfigException) =>
       val exceptionMessage =
         exception.getMessage
 
@@ -45,42 +46,42 @@ final class ConfigExceptionSpec extends DisciplineSuite with Generators {
             }
           }
 
-      withEntryTrailing && withoutEntryTrailing
+      expect.all(withEntryTrailing, withoutEntryTrailing)
     }
   }
 
-  property("ConfigException.message.leading") {
-    forAll { (exception: ConfigException) =>
-      exception.getMessage.startsWith(ConfigException.messageLeading)
+  test("ConfigException.message.leading") {
+    forall { (exception: ConfigException) =>
+      expect(exception.getMessage.startsWith(ConfigException.messageLeading))
     }
   }
 
-  property("ConfigException.message.trailing") {
-    forAll { (exception: ConfigException) =>
-      exception.getMessage.endsWith(ConfigException.messageTrailing)
+  test("ConfigException.message.trailing") {
+    forall { (exception: ConfigException) =>
+      expect(exception.getMessage.endsWith(ConfigException.messageTrailing))
     }
   }
 
-  property("ConfigException.messageLength") {
-    forAll { (exception: ConfigException) =>
+  test("ConfigException.messageLength") {
+    forall { (exception: ConfigException) =>
       val messages = exception.error.messages.map(ConfigException.formatMessage)
       val expected = ConfigException.messageLength(messages)
       val actual = exception.getMessage.length
-      actual === expected
+      expect.eql(expected, actual)
     }
   }
 
-  property("ConfigException.toString") {
-    forAll { (exception: ConfigException) =>
-      exception.toString === s"ciris.ConfigException: ${exception.getMessage}"
+  test("ConfigException.toString") {
+    forall { (exception: ConfigException) =>
+      expect.eql(s"ciris.ConfigException: ${exception.getMessage}", exception.toString)
     }
   }
 
-  property("ConfigException.unapply") {
-    forAll { (exception: ConfigException) =>
+  test("ConfigException.unapply") {
+    forall { (exception: ConfigException) =>
       exception match {
         case ConfigException(error) =>
-          error === exception.error
+          expect.eql(exception.error, error)
       }
     }
   }

@@ -143,6 +143,9 @@ trait Generators extends GeneratorsRuntimePlatform {
   implicit def configValueArbitrary[F[_], A: Arbitrary]: Arbitrary[ConfigValue[F, A]] =
     Arbitrary(configValueGen(arbitrary[A]))
 
+  implicit def configValueShow[F[_], A]: Show[ConfigValue[F, A]] =
+    Show.fromToString
+
   def configValueParGen[F[_], A](gen: Gen[A]): Gen[ConfigValue.Par[F, A]] =
     configValueGen(gen).map(ConfigValue.Par(_))
 
@@ -190,6 +193,9 @@ trait Generators extends GeneratorsRuntimePlatform {
   ): Arbitrary[ConfigDecoder[A, B]] =
     Arbitrary(configDecoderGen(arbitrary[A => Either[ConfigError, B]]))
 
+  implicit def configDecoderShow[A, B]: Show[ConfigDecoder[A, B]] =
+    Show.fromToString
+
   def configCodecGen[A, B](
     decode: Gen[A => Either[ConfigError, B]],
     encode: Gen[B => A]
@@ -204,4 +210,7 @@ trait Generators extends GeneratorsRuntimePlatform {
     encode: Arbitrary[B => A]
   ): Arbitrary[ConfigCodec[A, B]] =
     Arbitrary(configCodecGen(decode.arbitrary, encode.arbitrary))
+
+  implicit def functionShow[A, B]: Show[A => B] =
+    Show.fromToString
 }

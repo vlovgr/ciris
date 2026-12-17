@@ -9,58 +9,60 @@ package ciris
 import cats.kernel.laws.discipline.EqTests
 import cats.syntax.all._
 import org.scalacheck.Gen
-import org.scalacheck.Prop.forAll
+import weaver.SimpleIOSuite
+import weaver.discipline.Discipline
+import weaver.scalacheck.Checkers
 
-final class SecretSpec extends DisciplineSuite with Generators {
+object SecretSuite extends SimpleIOSuite with Checkers with Discipline with Generators {
   checkAll("Secret", EqTests[Secret[String]].eqv)
 
-  property("Secret.equals.other") {
-    forAll { (secret: Secret[String]) =>
-      (secret: Any) != secret.value
+  test("Secret.equals.other") {
+    forall { (secret: Secret[String]) =>
+      expect((secret: Any) != secret.value)
     }
   }
 
-  property("Secret.equals.secret") {
-    forAll { (first: Secret[String], second: Secret[String]) =>
+  test("Secret.equals.secret") {
+    forall { (first: Secret[String], second: Secret[String]) =>
       val expected = first.value == second.value
       val actual = first == second
-      actual === expected
+      expect.eql(expected, actual)
     }
   }
 
-  property("Secret.hashCode") {
-    forAll { (secret: Secret[String]) =>
-      secret.hashCode === secret.value.hashCode
+  test("Secret.hashCode") {
+    forall { (secret: Secret[String]) =>
+      expect.eql(secret.value.hashCode, secret.hashCode)
     }
   }
 
-  property("Secret.show") {
-    forAll { (secret: Secret[String]) =>
-      secret.show === secret.toString
+  test("Secret.show") {
+    forall { (secret: Secret[String]) =>
+      expect.eql(secret.toString, secret.show)
     }
   }
 
-  property("Secret.toString") {
-    forAll { (secret: Secret[String]) =>
-      secret.toString === s"Secret(${secret.valueShortHash})"
+  test("Secret.toString") {
+    forall { (secret: Secret[String]) =>
+      expect.eql(s"Secret(${secret.valueShortHash})", secret.toString)
     }
   }
 
-  property("Secret.unapply") {
-    forAll { (secret: Secret[String]) =>
+  test("Secret.unapply") {
+    forall { (secret: Secret[String]) =>
       secret match {
-        case Secret(value) => value === secret.value
+        case Secret(value) => expect.eql(secret.value, value)
       }
     }
   }
 
-  property("Secret.value") {
-    forAll { (value: String) =>
-      Secret(value).value === value
+  test("Secret.value") {
+    forall { (value: String) =>
+      expect.eql(value, Secret(value).value)
     }
   }
 
-  property("Secret.valueHash") {
+  test("Secret.valueHash") {
     val gen =
       Gen.oneOf(
         Secret("RacrqvWjuu4KVmnTG9b6xyZMTP7jnX") -> "0a7425a3f46ceef2bada1f9ebddd2a857184997e",
@@ -75,14 +77,14 @@ final class SecretSpec extends DisciplineSuite with Generators {
         Secret("4N4VoriUwnvNr4HR8Qjto5RxNEnQVV") -> "ac8fec13cba5308b2d360450150a381bdf7c3d00"
       )
 
-    forAll(gen) { case (secret, expectedHash) =>
-      secret.valueHash === expectedHash
+    forall(gen) { case (secret, expectedHash) =>
+      expect.eql(expectedHash, secret.valueHash)
     }
   }
 
-  property("Secret.valueShortHash") {
-    forAll { (secret: Secret[String]) =>
-      secret.valueShortHash === secret.valueHash.substring(0, 7)
+  test("Secret.valueShortHash") {
+    forall { (secret: Secret[String]) =>
+      expect.eql(secret.valueHash.substring(0, 7), secret.valueShortHash)
     }
   }
 }

@@ -11,11 +11,13 @@ import cats.effect.unsafe.implicits.global
 import cats.Eq
 import cats.laws._
 import cats.laws.discipline.{ApplicativeTests, MonadTests, ParallelTests}
-import cats.laws.discipline.catsLawsIsEqToProp
 import cats.syntax.all._
-import org.scalacheck.Prop.forAll
+import weaver.Expectations
+import weaver.SimpleIOSuite
+import weaver.discipline.Discipline
+import weaver.scalacheck.Checkers
 
-final class ConfigValueLawsSpec extends DisciplineSuite with Generators {
+object ConfigValueLawsSuite extends SimpleIOSuite with Checkers with Discipline with Generators {
   implicit def configValueEq[A](implicit eq: Eq[A]): Eq[ConfigValue[IO, A]] =
     Eq.instance { (v1, v2) =>
       val a1 = v1.to[IO].use(IO.pure).attempt.unsafeRunSync()
@@ -30,6 +32,9 @@ final class ConfigValueLawsSpec extends DisciplineSuite with Generators {
 
   implicit def configValueParEq[A](implicit eq: Eq[A]): Eq[ConfigValue.Par[IO, A]] =
     Eq.by(_.unwrap)
+
+  def law[A](isEq: IsEq[A])(implicit eq: Eq[A]): Expectations =
+    expect(eq.eqv(isEq.lhs, isEq.rhs))
 
   checkAll(
     "ConfigValue",
@@ -46,26 +51,26 @@ final class ConfigValueLawsSpec extends DisciplineSuite with Generators {
     ParallelTests[ConfigValue[IO, *]].parallel[String, String]
   )
 
-  property("ConfigValue.select.identity") {
-    forAll { (x: ConfigValue[IO, Either[String, String]]) =>
-      x.select(ConfigValue.default((s: String) => s)) <-> x.map(_.merge)
+  test("ConfigValue.select.identity") {
+    forall { (x: ConfigValue[IO, Either[String, String]]) =>
+      law(x.select(ConfigValue.default((s: String) => s)) <-> x.map(_.merge))
     }
   }
 
-  property("ConfigValue.select.distributivity") {
-    forAll {
+  test("ConfigValue.select.distributivity") {
+    forall {
       (
         e: Either[String, String],
         f: ConfigValue[IO, String => String],
         g: ConfigValue[IO, String => String]
       ) =>
         val x = ConfigValue.default(e)
-        x.select(f *> g) <-> (x.select(f) *> x.select(g))
+        law(x.select(f *> g) <-> (x.select(f) *> x.select(g)))
     }
   }
 
-  property("ConfigValue.select.associativity") {
-    forAll {
+  test("ConfigValue.select.associativity") {
+    forall {
       (
         x: ConfigValue[IO, Either[String, String]],
         y: ConfigValue[IO, Either[String, String => String]],
@@ -74,63 +79,63 @@ final class ConfigValueLawsSpec extends DisciplineSuite with Generators {
         val p = x.map(_.map(_.asRight[(String, String)]))
         val q = y.map(e => (a: String) => e.bimap(c => (c, a), f => f(a)))
         val r = z.map(f => (ca: (String, String)) => f(ca._1)(ca._2))
-        x.select(y.select(z)) <-> p.select(q).select(r)
+        law(x.select(y.select(z)) <-> p.select(q).select(r))
     }
   }
 
-  property("ConfigValue.select.flatMap consistency") {
-    forAll { (x: ConfigValue[IO, Either[String, String]], f: ConfigValue[IO, String => String]) =>
+  test("ConfigValue.select.flatMap consistency") {
+    forall { (x: ConfigValue[IO, Either[String, String]], f: ConfigValue[IO, String => String]) =>
       val selectM =
         x.flatMap {
           case Left(a)  => f.map(_(a))
           case Right(b) => ConfigValue.default(b).covary[IO]
         }
 
-      x.select(f) <-> selectM
+      law(x.select(f) <-> selectM)
     }
   }
 
-  property("ConfigValue.cases.flatMap consistency") {
-    forAll {
+  test("ConfigValue.cases.flatMap consistency") {
+    forall {
       (x: ConfigValue[IO, String], values: List[String], f: String => ConfigValue[IO, String]) =>
-        x.cases(values)(f) <-> x.flatMap(f)
+        law(x.cases(values)(f) <-> x.flatMap(f))
     }
   }
 
-  property("ConfigValue.ifS.flatMap consistency") {
-    forAll {
+  test("ConfigValue.ifS.flatMap consistency") {
+    forall {
       (x: ConfigValue[IO, Boolean], t: ConfigValue[IO, String], e: ConfigValue[IO, String]) =>
-        x.ifS(t, e) <-> x.flatMap(if (_) t else e)
+        law(x.ifS(t, e) <-> x.flatMap(if (_) t else e))
     }
   }
 
-  property("ConfigValue.whenS.flatMap consistency") {
-    forAll { (x: ConfigValue[IO, Boolean], t: ConfigValue[IO, String]) =>
-      x.whenS(t) <-> x.flatMap(if (_) t.map(_.some) else ConfigValue.default(none[String]))
+  test("ConfigValue.whenS.flatMap consistency") {
+    forall { (x: ConfigValue[IO, Boolean], t: ConfigValue[IO, String]) =>
+      law(x.whenS(t) <-> x.flatMap(if (_) t.map(_.some) else ConfigValue.default(none[String])))
     }
   }
 
-  property("ConfigValue.imap.map consistency") {
-    forAll { (x: ConfigValue[IO, String], f: String => String, g: String => String) =>
-      x.imap(f)(g) <-> x.map(f)
+  test("ConfigValue.imap.map consistency") {
+    forall { (x: ConfigValue[IO, String], f: String => String, g: String => String) =>
+      law(x.imap(f)(g) <-> x.map(f))
     }
   }
 
-  property("ConfigValue.evalImap.evalMap consistency") {
-    forAll { (x: ConfigValue[IO, String], f: String => String, g: String => String) =>
-      x.evalImap(s => IO.pure(f(s)))(g) <-> x.evalMap(s => IO.pure(f(s)))
+  test("ConfigValue.evalImap.evalMap consistency") {
+    forall { (x: ConfigValue[IO, String], f: String => String, g: String => String) =>
+      law(x.evalImap(s => IO.pure(f(s)))(g) <-> x.evalMap(s => IO.pure(f(s))))
     }
   }
 
-  property("ConfigValue.parImapN.parMapN consistency") {
-    forAll { (x: ConfigValue[IO, String], y: ConfigValue[IO, String]) =>
-      (x, y).parImapN(_ ++ _)(s => (s, s)) <-> (x, y).parMapN(_ ++ _)
+  test("ConfigValue.parImapN.parMapN consistency") {
+    forall { (x: ConfigValue[IO, String], y: ConfigValue[IO, String]) =>
+      law((x, y).parImapN(_ ++ _)(s => (s, s)) <-> (x, y).parMapN(_ ++ _))
     }
   }
 
-  property("ConfigValue.parImapN.3.parMapN consistency") {
-    forAll { (x: ConfigValue[IO, String], y: ConfigValue[IO, String], z: ConfigValue[IO, String]) =>
-      (x, y, z).parImapN(_ ++ _ ++ _)(s => (s, s, s)) <-> (x, y, z).parMapN(_ ++ _ ++ _)
+  test("ConfigValue.parImapN.3.parMapN consistency") {
+    forall { (x: ConfigValue[IO, String], y: ConfigValue[IO, String], z: ConfigValue[IO, String]) =>
+      law((x, y, z).parImapN(_ ++ _ ++ _)(s => (s, s, s)) <-> (x, y, z).parMapN(_ ++ _ ++ _))
     }
   }
 }

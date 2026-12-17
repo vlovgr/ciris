@@ -18,7 +18,6 @@ import ciris.http4s.aws.AwsSsmParameters.UnexpectedError
 import com.magine.aws.Region
 import io.circe.Json
 import io.circe.parser.parse
-import munit.CatsEffectSuite
 import org.http4s.HttpApp
 import org.http4s.MediaType
 import org.http4s.Method
@@ -31,8 +30,9 @@ import org.http4s.headers.`Content-Type`
 import org.http4s.syntax.literals._
 import org.typelevel.ci._
 import scala.concurrent.duration.Duration
+import weaver.SimpleIOSuite
 
-final class AwsSsmParametersSpec extends CatsEffectSuite {
+object AwsSsmParametersSuite extends SimpleIOSuite {
   type Recorded = (Request[IO], String)
 
   def recordingClient(
@@ -93,52 +93,51 @@ final class AwsSsmParametersSpec extends CatsEffectSuite {
 
   test("fromSigningClient.loaded") {
     recording(parameterResponse("value")).flatMap { case (parameters, _) =>
-      parameters("name").load[IO].map(_.value).assertEquals("value")
+      parameters("name").load[IO].map(_.value).map(expect.eql("value", _))
     }
   }
 
   test("fromSigningClient.node") {
     recording(parameterResponse("value")).map { case (parameters, _) =>
       val key = ConfigKey("parameter name from AWS SSM")
-      assertEquals(parameters("name").node, ConfigNode.Secret(ConfigNode.Key(key, Some("String"))))
+      expect.same(ConfigNode.Secret(ConfigNode.Key(key, Some("String"))), parameters("name").node)
     }
   }
 
   test("fromSigningClient.fields") {
     recording(parameterResponse("value")).map { case (parameters, _) =>
       val fields = parameters("name").fields.toList
-      assertEquals(fields.map(_.keys), List(List(ConfigKey("parameter name from AWS SSM"))))
-      assertEquals(fields.map(_.secret), List(true))
-      assertEquals(fields.map(_.typeName), List(Some("String")))
-      assertEquals(
-        parameters("name").fields.renderMarkdown,
-        """|| Key                           | Type     | Required | Secret |
-           || ----------------------------- | -------- | -------- | ------ |
-           || Parameter `name` from AWS SSM | `String` | Yes      | Yes    |""".stripMargin
-      )
+      expect.eql(List(List(ConfigKey("parameter name from AWS SSM"))), fields.map(_.keys)) and
+        expect.eql(List(true), fields.map(_.secret)) and
+        expect.eql(List(Some("String")), fields.map(_.typeName)) and
+        expect.eql(
+          """|| Key                           | Type     | Required | Secret |
+             || ----------------------------- | -------- | -------- | ------ |
+             || Parameter `name` from AWS SSM | `String` | Yes      | Yes    |""".stripMargin,
+          parameters("name").fields.renderMarkdown
+        )
     }
   }
 
   test("fromSigningClient.request") {
     recording(parameterResponse("value")).flatMap { case (parameters, recorded) =>
-      parameters("name").load[IO] >> recorded.map {
-        case List((request, body)) =>
-          assertEquals(request.method, Method.POST)
-          assertEquals(request.uri, uri"https://ssm.eu-west-1.amazonaws.com")
-          assertEquals(
-            request.headers.get(ci"X-Amz-Target").map(_.head.value),
-            Some("AmazonSSM.GetParameter")
-          )
-          assertEquals(
-            request.headers.get(ci"Content-Type").map(_.head.value),
-            Some("application/x-amz-json-1.1")
-          )
-          assertEquals(
-            parse(body),
-            Right(Json.obj("Name" -> Json.fromString("name"), "WithDecryption" -> Json.True))
-          )
-        case requests =>
-          fail(s"expected one request, got $requests")
+      parameters("name").load[IO] >> recorded.map { requests =>
+        matches(requests) { case List((request, body)) =>
+          expect.same(Method.POST, request.method) and
+            expect.same(uri"https://ssm.eu-west-1.amazonaws.com", request.uri) and
+            expect.eql(
+              Some("AmazonSSM.GetParameter"),
+              request.headers.get(ci"X-Amz-Target").map(_.head.value)
+            ) and
+            expect.eql(
+              Some("application/x-amz-json-1.1"),
+              request.headers.get(ci"Content-Type").map(_.head.value)
+            ) and
+            expect.same(
+              Right(Json.obj("Name" -> Json.fromString("name"), "WithDecryption" -> Json.True)),
+              parse(body)
+            )
+        }
       }
     }
   }
@@ -157,12 +156,12 @@ final class AwsSsmParametersSpec extends CatsEffectSuite {
           parameter
             .attempt[IO]
             .map(_.leftMap(_.messages))
-            .assertEquals(Left(Chain.one("Missing parameter name from AWS SSM")))
+            .map(expect.same(Left(Chain.one("Missing parameter name from AWS SSM")), _))
 
         val option =
-          parameter.option.load[IO].assertEquals(None)
+          parameter.option.load[IO].map(expect.same(None, _))
 
-        attempt >> option
+        (attempt, option).mapN(_ and _)
       }
     }
   }
@@ -170,15 +169,17 @@ final class AwsSsmParametersSpec extends CatsEffectSuite {
   test("fromSigningClient.unexpected") {
     recording(errorResponse(Status.BadRequest, "InvalidKeyId", Some("Invalid key"))).flatMap {
       case (parameters, _) =>
-        interceptIO[UnexpectedError](parameters("name").load[IO]).map { error =>
-          assertEquals(
-            error,
-            UnexpectedError("InvalidKeyId", Some("Invalid key"), Status.BadRequest)
-          )
-          assertEquals(
-            error.getMessage,
-            "unexpected HTTP status 400 Bad Request with error code InvalidKeyId for parameter name: Invalid key"
-          )
+        parameters("name").load[IO].attemptNarrow[UnexpectedError].map { result =>
+          matches(result) { case Left(error) =>
+            expect.same(
+              UnexpectedError("InvalidKeyId", Some("Invalid key"), Status.BadRequest),
+              error
+            ) and
+              expect.eql(
+                "unexpected HTTP status 400 Bad Request with error code InvalidKeyId for parameter name: Invalid key",
+                error.getMessage
+              )
+          }
         }
     }
   }
@@ -186,9 +187,9 @@ final class AwsSsmParametersSpec extends CatsEffectSuite {
   test("fromSigningClient.unexpected namespaced") {
     recording(errorResponse(Status.BadRequest, "com.amazonaws.ssm#InvalidKeyId", None)).flatMap {
       case (parameters, _) =>
-        interceptIO[UnexpectedError](parameters("name").load[IO])
-          .map(_.errorCode)
-          .assertEquals("InvalidKeyId")
+        parameters("name").load[IO].attemptNarrow[UnexpectedError].map { result =>
+          matches(result) { case Left(error) => expect.eql("InvalidKeyId", error.errorCode) }
+        }
     }
   }
 
@@ -199,8 +200,8 @@ final class AwsSsmParametersSpec extends CatsEffectSuite {
     recordingClient(throttledResponse, parameterResponse("value")).flatMap {
       case (client, recorded) =>
         val parameters = AwsSsmParameters.fromSigningClient(client, Region.EU_WEST_1)
-        val loaded = parameters("name").load[IO].map(_.value).assertEquals("value")
-        loaded >> recorded.map(_.size).assertEquals(2)
+        val loaded = parameters("name").load[IO].map(_.value).map(expect.eql("value", _))
+        (loaded, recorded.map(_.size).map(expect.eql(2, _))).mapN(_ and _)
     }
   }
 
@@ -213,10 +214,13 @@ final class AwsSsmParametersSpec extends CatsEffectSuite {
 
     recordingClient(throttledResponse).flatMap { case (client, recorded) =>
       val parameters = AwsSsmParameters.fromSigningClient(client, Region.EU_WEST_1, retryPolicy)
-      val message = interceptIO[UnexpectedError](parameters("name").load[IO]).map(_.getMessage)
       val expected =
         "unexpected HTTP status 400 Bad Request with error code ThrottlingException for parameter name: Rate exceeded"
-      message.assertEquals(expected) >> recorded.map(_.size).assertEquals(3)
+      val message =
+        parameters("name").load[IO].attemptNarrow[UnexpectedError].map { result =>
+          matches(result) { case Left(error) => expect.eql(expected, error.getMessage) }
+        }
+      (message, recorded.map(_.size).map(expect.eql(3, _))).mapN(_ and _)
     }
   }
 }

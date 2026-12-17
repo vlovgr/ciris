@@ -9,11 +9,10 @@ val fs2Version = "3.16.0"
 val http4sAwsVersion = "6.7.0"
 val http4sVersion = "0.23.39"
 val ip4sVersion = "3.8.0"
-val munitCatsEffectVersion = "2.2.1"
 val refinedVersion = "0.11.4"
-val scalaCheckEffectMunitVersion = "2.1.0"
 val squantsVersion = "1.8.3"
 val vaultVersion = "3.7.0"
+val weaverVersion = "0.13.2"
 
 val scala212 = "2.12.21"
 val scala213 = "2.13.18"
@@ -23,7 +22,7 @@ inThisBuild(
   Seq(
     crossScalaVersions := Seq(scala212, scala213, scala3),
     developers := List(tlGitHubDev("vlovgr", "Viktor Rudebeck")),
-    doctestTestFramework := DoctestTestFramework.Munit,
+    doctestTestFramework := DoctestTestFramework.ScalaCheck,
     githubWorkflowBuild := Seq(
       WorkflowStep.Sbt(
         List(
@@ -538,8 +537,9 @@ lazy val moduleSettings = headerSettings ++ Seq(
   libraryDependencies ++= Seq(
     "org.typelevel" %%% "cats-effect" % catsEffectVersion,
     "org.typelevel" %%% "cats-effect-laws" % catsEffectVersion,
-    "org.typelevel" %%% "munit-cats-effect" % munitCatsEffectVersion,
-    "org.typelevel" %%% "scalacheck-effect-munit" % scalaCheckEffectMunitVersion
+    "org.typelevel" %%% "weaver-cats" % weaverVersion,
+    "org.typelevel" %%% "weaver-discipline" % weaverVersion,
+    "org.typelevel" %%% "weaver-scalacheck" % weaverVersion
   ).map(_ % Test)
 )
 

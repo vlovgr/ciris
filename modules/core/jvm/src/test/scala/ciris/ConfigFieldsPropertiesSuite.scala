@@ -6,18 +6,17 @@
 
 package ciris
 
-import cats.syntax.all._
 import java.io.StringReader
 import java.util.Properties
-import munit.ScalaCheckSuite
-import org.scalacheck.Prop.forAll
+import weaver.SimpleIOSuite
+import weaver.scalacheck.Checkers
 
-final class ConfigFieldsPropertiesSpec extends ScalaCheckSuite {
-  property("renderProperties") {
-    forAll { (name: String, value: String) =>
+object ConfigFieldsPropertiesSuite extends SimpleIOSuite with Checkers {
+  test("renderProperties") {
+    forall { (name: String, value: String) =>
       val properties = new Properties()
       properties.load(new StringReader(prop(name).default(value).fields.renderProperties))
-      properties.getProperty(name) === value
+      expect.eql(value, properties.getProperty(name))
     }
   }
 }
