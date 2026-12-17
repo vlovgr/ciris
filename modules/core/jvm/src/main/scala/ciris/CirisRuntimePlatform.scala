@@ -15,17 +15,20 @@ private[ciris] trait CirisRuntimePlatform {
   /**
     * Returns a new [[ConfigValue]] for the specified environment variable.
     */
-  final def env(name: String): ConfigValue[Effect, String] =
-    ConfigValue.suspend {
-      val key = ConfigKey.env(name)
-      val value = System.getenv(name)
+  final def env(name: String): ConfigValue[Effect, String] = {
+    val key = ConfigKey.env(name)
+    ConfigValue.source(key) {
+      ConfigValue.suspend {
+        val value = System.getenv(name)
 
-      if (value != null) {
-        ConfigValue.loaded(key, value)
-      } else {
-        ConfigValue.missing(key)
+        if (value != null) {
+          ConfigValue.loaded(key, value)
+        } else {
+          ConfigValue.missing(key)
+        }
       }
     }
+  }
 
   /**
     * Returns a new [[ConfigValue]] for the file at the
@@ -52,20 +55,22 @@ private[ciris] trait CirisRuntimePlatform {
     * If the file cannot be read, for example when the
     * path is a directory, loading fails with an error.
     */
-  final def file(path: Path, charset: Charset): ConfigValue[Effect, String] =
-    ConfigValue.blocking {
-      val key = ConfigKey.file(path, charset)
-
-      try {
-        val bytes = Files.readAllBytes(path)
-        val value = new String(bytes, charset)
-        ConfigValue.loaded(key, value)
-      } catch {
-        case _: NoSuchFileException =>
-          ConfigValue.missing(key)
-        case e: IOException =>
-          val details = Option(e.getMessage).fold("")(message => s": $message")
-          ConfigValue.failed(ConfigError(s"Unable to read ${key.description}$details"))
+  final def file(path: Path, charset: Charset): ConfigValue[Effect, String] = {
+    val key = ConfigKey.file(path, charset)
+    ConfigValue.source(key) {
+      ConfigValue.blocking {
+        try {
+          val bytes = Files.readAllBytes(path)
+          val value = new String(bytes, charset)
+          ConfigValue.loaded(key, value)
+        } catch {
+          case _: NoSuchFileException =>
+            ConfigValue.missing(key)
+          case e: IOException =>
+            val details = Option(e.getMessage).fold("")(message => s": $message")
+            ConfigValue.failed(ConfigError(s"Unable to read ${key.description}$details"))
+        }
       }
     }
+  }
 }

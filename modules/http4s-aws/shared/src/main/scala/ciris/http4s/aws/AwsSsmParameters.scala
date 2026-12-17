@@ -162,49 +162,54 @@ object AwsSsmParameters {
     retryPolicy: RetryPolicy[F]
   ): AwsSsmParameters[F] =
     new AwsSsmParameters[F] {
-      override def apply(name: String): ConfigValue[F, Secret[String]] =
-        ConfigValue.eval {
-          val key =
-            ConfigKey(s"parameter $name from AWS SSM")
+      override def apply(name: String): ConfigValue[F, Secret[String]] = {
+        val key =
+          ConfigKey(s"parameter $name from AWS SSM")
 
-          val request =
-            Uri.fromString(s"https://ssm.$region.amazonaws.com").liftTo[F].map { uri =>
-              Request[F](Method.POST, uri)
-                .withEntity(GetRequest(name))
-                .withHeaders(GetRequest.headers)
-            }
-
-          val retryClient =
-            Retry(retryPolicy)(raiseThrottlingErrors(client, name))
-
-          request.toResource.flatMap(retryClient.run).use {
-            case Successful(response) =>
-              GetResponse.entityDecoder
-                .decode(response, strict = false)
-                .leftWiden[Throwable]
-                .rethrowT
-                .map(_.value)
-                .map(ConfigValue.loaded(key, _).secret.covary[F])
-            case response =>
-              GetErrorResponse.entityDecoder
-                .decode(response, strict = false)
-                .leftWiden[Throwable]
-                .rethrowT
-                .flatMap {
-                  case response if response.notFound =>
-                    Concurrent[F].pure(ConfigValue.missing(key))
-                  case unexpected =>
-                    Concurrent[F].raiseError(
-                      new UnexpectedError(
-                        unexpected.code.value,
-                        unexpected.message,
-                        response.status,
-                        name
-                      )
-                    )
+        ConfigValue
+          .source(key) {
+            ConfigValue.eval {
+              val request =
+                Uri.fromString(s"https://ssm.$region.amazonaws.com").liftTo[F].map { uri =>
+                  Request[F](Method.POST, uri)
+                    .withEntity(GetRequest(name))
+                    .withHeaders(GetRequest.headers)
                 }
+
+              val retryClient =
+                Retry(retryPolicy)(raiseThrottlingErrors(client, name))
+
+              request.toResource.flatMap(retryClient.run).use {
+                case Successful(response) =>
+                  GetResponse.entityDecoder
+                    .decode(response, strict = false)
+                    .leftWiden[Throwable]
+                    .rethrowT
+                    .map(_.value)
+                    .map(ConfigValue.loaded(key, _).covary[F])
+                case response =>
+                  GetErrorResponse.entityDecoder
+                    .decode(response, strict = false)
+                    .leftWiden[Throwable]
+                    .rethrowT
+                    .flatMap {
+                      case response if response.notFound =>
+                        Concurrent[F].pure(ConfigValue.missing[String](key).covary[F])
+                      case unexpected =>
+                        Concurrent[F].raiseError[ConfigValue[F, String]](
+                          new UnexpectedError(
+                            unexpected.code.value,
+                            unexpected.message,
+                            response.status,
+                            name
+                          )
+                        )
+                    }
+              }
+            }
           }
-        }
+          .secret
+      }
     }
 
   /* TODO: Remove for 4.0 release. */
@@ -213,46 +218,51 @@ object AwsSsmParameters {
     region: Region
   ): AwsSsmParameters[F] =
     new AwsSsmParameters[F] {
-      override def apply(name: String): ConfigValue[F, Secret[String]] =
-        ConfigValue.eval {
-          val key =
-            ConfigKey(s"parameter $name from AWS SSM")
+      override def apply(name: String): ConfigValue[F, Secret[String]] = {
+        val key =
+          ConfigKey(s"parameter $name from AWS SSM")
 
-          val request =
-            Uri.fromString(s"https://ssm.$region.amazonaws.com").liftTo[F].map { uri =>
-              Request[F](Method.POST, uri)
-                .withEntity(GetRequest(name))
-                .withHeaders(GetRequest.headers)
-            }
-
-          request.toResource.flatMap(client.run).use {
-            case Successful(response) =>
-              GetResponse.entityDecoder
-                .decode(response, strict = false)
-                .leftWiden[Throwable]
-                .rethrowT
-                .map(_.value)
-                .map(ConfigValue.loaded(key, _).secret.covary[F])
-            case response =>
-              GetErrorResponse.entityDecoder
-                .decode(response, strict = false)
-                .leftWiden[Throwable]
-                .rethrowT
-                .flatMap {
-                  case response if response.notFound =>
-                    Concurrent[F].pure(ConfigValue.missing(key))
-                  case unexpected =>
-                    Concurrent[F].raiseError(
-                      new UnexpectedError(
-                        unexpected.code.value,
-                        unexpected.message,
-                        response.status,
-                        name
-                      )
-                    )
+        ConfigValue
+          .source(key) {
+            ConfigValue.eval {
+              val request =
+                Uri.fromString(s"https://ssm.$region.amazonaws.com").liftTo[F].map { uri =>
+                  Request[F](Method.POST, uri)
+                    .withEntity(GetRequest(name))
+                    .withHeaders(GetRequest.headers)
                 }
+
+              request.toResource.flatMap(client.run).use {
+                case Successful(response) =>
+                  GetResponse.entityDecoder
+                    .decode(response, strict = false)
+                    .leftWiden[Throwable]
+                    .rethrowT
+                    .map(_.value)
+                    .map(ConfigValue.loaded(key, _).covary[F])
+                case response =>
+                  GetErrorResponse.entityDecoder
+                    .decode(response, strict = false)
+                    .leftWiden[Throwable]
+                    .rethrowT
+                    .flatMap {
+                      case response if response.notFound =>
+                        Concurrent[F].pure(ConfigValue.missing[String](key).covary[F])
+                      case unexpected =>
+                        Concurrent[F].raiseError[ConfigValue[F, String]](
+                          new UnexpectedError(
+                            unexpected.code.value,
+                            unexpected.message,
+                            response.status,
+                            name
+                          )
+                        )
+                    }
+              }
+            }
           }
-        }
+          .secret
+      }
     }
 
   final case class UnexpectedError(

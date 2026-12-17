@@ -126,6 +126,9 @@ sealed abstract class ConfigValue[+F[_], A] {
             Resource.pure(loaded)
         }
 
+      override private[ciris] final def node: ConfigNode =
+        ConfigNode.alt(self.node, value.node)
+
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
     }
@@ -135,7 +138,7 @@ sealed abstract class ConfigValue[+F[_], A] {
     * value to the specified type.
     */
   final def as[B](implicit decoder: ConfigDecoder[A, B]): ConfigValue[F, B] =
-    transform {
+    transformWith(ConfigNode.As(decoder, self.node)) {
       case Default(error, a) =>
         decoder.decode(None, a) match {
           case Right(b)          => Default(error, b)
@@ -207,7 +210,7 @@ sealed abstract class ConfigValue[+F[_], A] {
     * Using `.default(a)` is equivalent to using `.or(default(a))`.
     */
   final def default(value: => A): ConfigValue[F, A] =
-    transform {
+    transformWith(ConfigNode.Default(value, self.node)) {
       case Default(error, _)                => Default(error, value)
       case Failed(error) if error.isMissing => Default(error, value)
       case failed @ Failed(_)               => failed
@@ -229,6 +232,9 @@ sealed abstract class ConfigValue[+F[_], A] {
       override final def to[H[x] >: G[x]](implicit H: Async[H]): Resource[H, ConfigEntry[B]] =
         self.to[H].evalMap(_.traverse[H, B](f))
 
+      override private[ciris] final def node: ConfigNode =
+        ConfigNode.Mapped(self.node)
+
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
     }
@@ -245,6 +251,9 @@ sealed abstract class ConfigValue[+F[_], A] {
           case Loaded(_, _, a) => H.void(f(a))
         }
 
+      override private[ciris] final def node: ConfigNode =
+        self.node
+
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
     }
@@ -260,6 +269,9 @@ sealed abstract class ConfigValue[+F[_], A] {
           case Failed(error)   => f(error.asLeft[A])
           case Loaded(_, _, a) => f(a.asRight[ConfigError])
         }
+
+      override private[ciris] final def node: ConfigNode =
+        self.node
 
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
@@ -290,6 +302,9 @@ sealed abstract class ConfigValue[+F[_], A] {
               case Loaded(_, _, b) => ConfigEntry.loaded(None, b)
             }
         }
+
+      override private[ciris] final def node: ConfigNode =
+        ConfigNode.Dynamic(self.node)
 
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
@@ -326,7 +341,7 @@ sealed abstract class ConfigValue[+F[_], A] {
     * Using `.option` is equivalent to using `.map(_.some).default(None)`.
     */
   final def option: ConfigValue[F, Option[A]] =
-    transform {
+    transformWith(ConfigNode.Optional(self.node)) {
       case Default(error, _)                => Default(error, None)
       case Failed(error) if error.isMissing => Default(error, None)
       case failed @ Failed(_)               => failed
@@ -379,6 +394,9 @@ sealed abstract class ConfigValue[+F[_], A] {
             Resource.pure(loaded)
         }
 
+      override private[ciris] final def node: ConfigNode =
+        ConfigNode.or(self.node, value.node)
+
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
     }
@@ -392,7 +410,7 @@ sealed abstract class ConfigValue[+F[_], A] {
     * requiring a `Show` instance.
     */
   final def redacted: ConfigValue[F, A] =
-    transform(_.mapError(_.redacted))
+    transformWith(ConfigNode.Secret(self.node))(_.mapError(_.redacted))
 
   /**
     * Returns a `Resource` with the specified effect
@@ -417,7 +435,7 @@ sealed abstract class ConfigValue[+F[_], A] {
     * `.redacted.map(Secret(_))`.
     */
   final def secret(implicit show: Show[A]): ConfigValue[F, Secret[A]] =
-    transform {
+    transformWith(ConfigNode.Secret(self.node)) {
       case Default(error, a)     => Default(error.redacted, Secret(a)(show))
       case Failed(error)         => Failed(error.redacted)
       case Loaded(error, key, a) => Loaded(error.redacted, key, Secret(a)(show))
@@ -425,16 +443,31 @@ sealed abstract class ConfigValue[+F[_], A] {
 
   private[ciris] def to[G[x] >: F[x]](implicit G: Async[G]): Resource[G, ConfigEntry[A]]
 
+  /**
+    * Returns a static description without loading the value.
+    */
+  private[ciris] def node: ConfigNode
+
   private[ciris] final def transform[B](
     f: ConfigEntry[A] => ConfigEntry[B]
   ): ConfigValue[F, B] =
+    transformWith(ConfigNode.Mapped(self.node))(f)
+
+  private[ciris] final def transformWith[B](node: => ConfigNode)(
+    f: ConfigEntry[A] => ConfigEntry[B]
+  ): ConfigValue[F, B] = {
+    def _node: ConfigNode = node
     new ConfigValue[F, B] {
       override final def to[G[x] >: F[x]](implicit G: Async[G]): Resource[G, ConfigEntry[B]] =
         self.to[G].map(f)
 
+      override private[ciris] final def node: ConfigNode =
+        _node
+
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
     }
+  }
 
   /**
     * Returns a new [[ConfigValue]] which treats the value
@@ -451,6 +484,9 @@ sealed abstract class ConfigValue[+F[_], A] {
         implicit G: Async[G]
       ): Resource[G, ConfigEntry[UseOnceSecret]] =
         self.redacted.to[G].evalMap(_.traverse(UseOnceSecret[G](_)))
+
+      override private[ciris] final def node: ConfigNode =
+        ConfigNode.Secret(self.node)
 
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
@@ -484,6 +520,9 @@ object ConfigValue {
           .eval(G.async[ConfigValue[F, A]](k(_).asInstanceOf[G[Option[G[Unit]]]]))
           .flatMap(_.to[G])
 
+      override private[ciris] final def node: ConfigNode =
+        ConfigNode.Unknown
+
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
     }
@@ -501,6 +540,9 @@ object ConfigValue {
       override final def to[G[x] >: F[x]](implicit G: Async[G]): Resource[G, ConfigEntry[A]] =
         Resource.eval(G.async_(k)).flatMap(_.to[G])
 
+      override private[ciris] final def node: ConfigNode =
+        ConfigNode.Unknown
+
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
     }
@@ -515,6 +557,9 @@ object ConfigValue {
     new ConfigValue[F, A] {
       override final def to[G[x] >: F[x]](implicit G: Async[G]): Resource[G, ConfigEntry[A]] =
         Resource.eval(G.blocking(value)).flatMap(_.to[G])
+
+      override private[ciris] final def node: ConfigNode =
+        ConfigNode.Unknown
 
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
@@ -539,6 +584,9 @@ object ConfigValue {
     new ConfigValue[F, A] {
       override final def to[G[x] >: F[x]](implicit G: Async[G]): Resource[G, ConfigEntry[A]] =
         Resource.eval(value).asInstanceOf[Resource[G, ConfigValue[F, A]]].flatMap(_.to[G])
+
+      override private[ciris] final def node: ConfigNode =
+        ConfigNode.Unknown
 
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
@@ -582,6 +630,9 @@ object ConfigValue {
       override final def to[G[x] >: F[x]](implicit G: Async[G]): Resource[G, ConfigEntry[A]] =
         Resource.pure(entry)
 
+      override private[ciris] final def node: ConfigNode =
+        ConfigNode.fromEntry(entry)
+
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
     }
@@ -597,10 +648,23 @@ object ConfigValue {
       override final def to[G[x] >: F[x]](implicit G: Async[G]): Resource[G, ConfigEntry[A]] =
         _resource.asInstanceOf[Resource[G, ConfigValue[F, A]]].flatMap(_.to[G])
 
+      override private[ciris] final def node: ConfigNode =
+        ConfigNode.Unknown
+
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
     }
   }
+
+  /**
+    * Returns a new [[ConfigValue]] which loads the specified
+    * value, while describing it as a value for the specified
+    * key, without having to load the value.
+    *
+    * @group Create
+    */
+  final def source[F[_], A](key: ConfigKey)(value: => ConfigValue[F, A]): ConfigValue[F, A] =
+    withNode(ConfigNode.Key(key))(value)
 
   /**
     * Returns a new [[ConfigValue]] which suspends loading
@@ -613,9 +677,28 @@ object ConfigValue {
       override final def to[G[x] >: F[x]](implicit G: Async[G]): Resource[G, ConfigEntry[A]] =
         Resource.suspend(G.delay(value.to[G]))
 
+      override private[ciris] final def node: ConfigNode =
+        ConfigNode.Unknown
+
       override final def toString: String =
         "ConfigValue$" + System.identityHashCode(this)
     }
+
+  private[ciris] final def withNode[F[_], A](node: => ConfigNode)(
+    value: => ConfigValue[F, A]
+  ): ConfigValue[F, A] = {
+    def _node: ConfigNode = node
+    new ConfigValue[F, A] {
+      override final def to[G[x] >: F[x]](implicit G: Async[G]): Resource[G, ConfigEntry[A]] =
+        value.to[G]
+
+      override private[ciris] final def node: ConfigNode =
+        _node
+
+      override final def toString: String =
+        "ConfigValue$" + System.identityHashCode(this)
+    }
+  }
 
   /**
     * @group Instances
@@ -631,6 +714,38 @@ object ConfigValue {
         value: ConfigValue[F, A]
       )(f: A => B): ConfigValue[F, B] =
         value.map(f)
+
+      override final def ap[A, B](
+        ff: ConfigValue[F, A => B]
+      )(fa: ConfigValue[F, A]): ConfigValue[F, B] =
+        withNode(ConfigNode.product(ff.node, fa.node))(super.ap(ff)(fa))
+
+      override final def ap2[A, B, Z](
+        ff: ConfigValue[F, (A, B) => Z]
+      )(fa: ConfigValue[F, A], fb: ConfigValue[F, B]): ConfigValue[F, Z] =
+        withNode(ConfigNode.Product(List(ff.node, fa.node, fb.node)))(super.ap2(ff)(fa, fb))
+
+      override final def map2[A, B, Z](
+        fa: ConfigValue[F, A],
+        fb: ConfigValue[F, B]
+      )(f: (A, B) => Z): ConfigValue[F, Z] =
+        withNode(ConfigNode.Mapped(ConfigNode.Tupled(fa.node, fb.node)))(super.map2(fa, fb)(f))
+
+      override final def product[A, B](
+        fa: ConfigValue[F, A],
+        fb: ConfigValue[F, B]
+      ): ConfigValue[F, (A, B)] =
+        withNode(ConfigNode.Tupled(fa.node, fb.node))(super.product(fa, fb))
+
+      override final def productL[A, B](
+        fa: ConfigValue[F, A]
+      )(fb: ConfigValue[F, B]): ConfigValue[F, A] =
+        withNode(ConfigNode.product(fa.node, fb.node))(super.productL(fa)(fb))
+
+      override final def productR[A, B](
+        fa: ConfigValue[F, A]
+      )(fb: ConfigValue[F, B]): ConfigValue[F, B] =
+        withNode(ConfigNode.product(fa.node, fb.node))(super.productR(fa)(fb))
 
       /**
         * Note: this is intentionally not stack safe, as the `flatMap`
@@ -679,6 +794,9 @@ object ConfigValue {
                   ConfigEntry.loaded(None, ab(a))
               }
 
+            override private[ciris] final def node: ConfigNode =
+              ConfigNode.product(pab.unwrap.node, pa.unwrap.node)
+
             override final def toString: String =
               "ConfigValue$" + System.identityHashCode(this)
           }
@@ -686,6 +804,11 @@ object ConfigValue {
 
       override final def map[A, B](pa: Par[F, A])(f: A => B): Par[F, B] =
         Par(pa.unwrap.map(f))
+
+      override final def product[A, B](fa: Par[F, A], fb: Par[F, B]): Par[F, (A, B)] =
+        Par(
+          withNode(ConfigNode.Tupled(fa.unwrap.node, fb.unwrap.node))(super.product(fa, fb).unwrap)
+        )
     }
 
   /**

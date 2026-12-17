@@ -11,6 +11,8 @@ import cats.data.NonEmptyList
 import cats.effect.IO
 import cats.effect.Ref
 import cats.syntax.all._
+import ciris.ConfigKey
+import ciris.ConfigNode
 import ciris.http4s.aws.AwsSsmParameters
 import ciris.http4s.aws.AwsSsmParameters.UnexpectedError
 import com.magine.aws.Region
@@ -92,6 +94,13 @@ final class AwsSsmParametersSpec extends CatsEffectSuite {
   test("fromSigningClient.loaded") {
     recording(parameterResponse("value")).flatMap { case (parameters, _) =>
       parameters("name").load[IO].map(_.value).assertEquals("value")
+    }
+  }
+
+  test("fromSigningClient.node") {
+    recording(parameterResponse("value")).map { case (parameters, _) =>
+      val key = ConfigKey("parameter name from AWS SSM")
+      assertEquals(parameters("name").node, ConfigNode.Secret(ConfigNode.Key(key)))
     }
   }
 
