@@ -7,6 +7,7 @@
 package ciris
 
 import cats.Eq
+import cats.Parallel
 import cats.effect.IO
 import cats.effect.Ref
 import cats.effect.kernel.Resource
@@ -389,6 +390,39 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
     check(
       List(loaded, default, loaded2).sequence,
       loadedWith(loadedError, None, List(loadedValue, defaultValue, loadedValue2))
+    )
+  }
+
+  test("ConfigValue.configValueNonEmptyParallel") {
+    check(
+      Parallel.parProduct(loaded, default)(ConfigValue.configValueNonEmptyParallel),
+      loadedWith(loadedError, Some(loadedKey), (loadedValue, defaultValue))
+    )
+  }
+
+  test("ConfigValue.configValueParApplicative.pure") {
+    check(defaultValue.pure[ConfigValue.Par[IO, *]].unwrap, default)
+  }
+
+  test("ConfigValue.configValueParApply") {
+    val par = ConfigValue.configValueParApply[Effect]
+    check(
+      par.product(ConfigValue.Par(loaded), ConfigValue.Par(default)).unwrap,
+      loadedWith(loadedError, Some(loadedKey), (loadedValue, defaultValue))
+    )
+  }
+
+  test("ConfigValue.configValueParallel.parSequence") {
+    check(
+      List(loaded, default).parSequence,
+      loadedWith(loadedError, Some(loadedKey), List(loadedValue, defaultValue))
+    )
+  }
+
+  test("ConfigValue.configValueParallel.parSequence.errors") {
+    check(
+      List(missing, loaded, missing2).parSequence,
+      failedWith[IO, List[String]](missingError.and(loadedError).and(missingError2))
     )
   }
 
@@ -827,7 +861,7 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   test("ConfigValue.parallel.(default, default).parTupled") {
     check(
       (default, default2).parTupled,
-      defaultWith(ConfigError.Empty, (defaultValue, defaultValue2))
+      defaultWith(defaultError2, (defaultValue, defaultValue2))
     )
   }
 
@@ -841,7 +875,7 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   test("ConfigValue.parallel.(default, loaded).parTupled") {
     check(
       (default, loaded).parTupled,
-      loadedWith(ConfigError.Loaded, None, (defaultValue, loadedValue))
+      loadedWith(loadedError, Some(loadedKey), (defaultValue, loadedValue))
     )
   }
 
@@ -883,7 +917,14 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   test("ConfigValue.parallel.(loaded, default).parTupled") {
     check(
       (loaded, default).parTupled,
-      loadedWith(ConfigError.Loaded, None, (loadedValue, defaultValue))
+      loadedWith(loadedError, Some(loadedKey), (loadedValue, defaultValue))
+    )
+  }
+
+  test("ConfigValue.parallel.(loaded, default2).parTupled") {
+    check(
+      (loaded, default2).parTupled,
+      loadedWith(loadedError, None, (loadedValue, defaultValue2))
     )
   }
 

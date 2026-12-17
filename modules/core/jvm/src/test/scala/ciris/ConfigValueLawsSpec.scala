@@ -10,7 +10,7 @@ import cats.effect.IO
 import cats.effect.unsafe.implicits.global
 import cats.Eq
 import cats.laws._
-import cats.laws.discipline.{ApplyTests, MonadTests, NonEmptyParallelTests}
+import cats.laws.discipline.{ApplicativeTests, MonadTests, ParallelTests}
 import cats.laws.discipline.catsLawsIsEqToProp
 import cats.syntax.all._
 import org.scalacheck.Prop.forAll
@@ -38,12 +38,12 @@ final class ConfigValueLawsSpec extends DisciplineSuite with Generators {
 
   checkAll(
     "ConfigValue.Par",
-    ApplyTests[ConfigValue.Par[IO, *]].apply[String, String, String]
+    ApplicativeTests[ConfigValue.Par[IO, *]].applicative[String, String, String]
   )
 
   checkAll(
     "ConfigValue",
-    NonEmptyParallelTests[ConfigValue[IO, *]].nonEmptyParallel[String, String]
+    ParallelTests[ConfigValue[IO, *]].parallel[String, String]
   )
 
   property("ConfigValue.select.identity") {
