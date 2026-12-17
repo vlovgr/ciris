@@ -6,62 +6,60 @@
 
 package enumeratum
 
+import cats.Show
 import cats.effect.IO
 import cats.syntax.all._
 import ciris._
-import enumeratum.CirisEnumSpec.Suit
 import enumeratum.EnumEntry.Lowercase
-import munit.{CatsEffectSuite, ScalaCheckEffectSuite}
 import org.scalacheck.Arbitrary.arbitrary
-import org.scalacheck.effect.PropF
 import org.scalacheck.Gen
+import weaver.SimpleIOSuite
+import weaver.scalacheck.Checkers
 
-final class CirisEnumSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
+object CirisEnumSuite extends SimpleIOSuite with Checkers {
   test("enum.success") {
     val gen = Gen.oneOf(Suit.values)
-    PropF.forAllF(gen) { entry =>
+    forall(gen) { entry =>
       default(entry.entryName)
         .as[Suit]
         .attempt[IO]
-        .assertEquals(Right(entry))
+        .map(expect.same(Right(entry), _))
     }
   }
 
   test("enum.error") {
     val names = Suit.values.map(_.entryName)
-    val gen = arbitrary[String].filterNot(names.contains)
-    PropF.forAllF(gen) { string =>
+    val gen = arbitrary[String].retryUntil(!names.contains(_))
+    forall(gen) { string =>
       default(string)
         .as[Suit]
         .attempt[IO]
         .map(_.leftMap(_.messages.exists(_.contains("Suit"))))
-        .assertEquals(Left(true))
+        .map(expect.same(Left(true), _))
     }
   }
 
-  test("enum.codec") {
+  pureTest("enum.codec") {
     val codec = Ciris.enumConfigCodec(Suit)
-    Suit.values.foreach { entry =>
-      assertEquals(codec.encode(entry), entry.entryName)
-      assertEquals(codec.decode(None, codec.encode(entry)), Right(entry))
+    forEach(Suit.values.toList) { entry =>
       val encoded = env("A").as[Suit].default(entry).fields.toList.flatMap(_.defaultValue)
-      assertEquals(encoded, List(entry.entryName))
+      expect.eql(entry.entryName, codec.encode(entry)) and
+        expect.same(Right(entry), codec.decode(None, codec.encode(entry))) and
+        expect.eql(List(entry.entryName), encoded)
     }
   }
 
-  test("enum.typeName") {
+  pureTest("enum.typeName") {
     val fields = env("A").as[Suit].fields
-    assertEquals(fields.toList.map(_.typeName), List(Some("enumeratum.CirisEnumSpec.Suit")))
-    assertEquals(
-      fields.renderMarkdown,
-      """|| Key                      | Type   | Required |
-         || ------------------------ | ------ | -------- |
-         || Environment variable `A` | `Suit` | Yes      |""".stripMargin
-    )
+    expect.eql(List(Some("enumeratum.CirisEnumSuite.Suit")), fields.toList.map(_.typeName)) and
+      expect.eql(
+        """|| Key                      | Type   | Required |
+           || ------------------------ | ------ | -------- |
+           || Environment variable `A` | `Suit` | Yes      |""".stripMargin,
+        fields.renderMarkdown
+      )
   }
-}
 
-object CirisEnumSpec {
   sealed trait Suit extends EnumEntry with Lowercase
 
   object Suit extends Enum[Suit] with CirisEnum[Suit] {
@@ -72,4 +70,6 @@ object CirisEnumSpec {
 
     val values = findValues
   }
+
+  implicit val suitShow: Show[Suit] = Show.fromToString
 }

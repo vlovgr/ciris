@@ -6,37 +6,38 @@
 
 package ciris
 
+import cats.Show
 import cats.effect.IO
 import cats.syntax.all._
-import munit.{CatsEffectSuite, ScalaCheckEffectSuite}
-import org.scalacheck.effect.PropF
+import weaver.SimpleIOSuite
+import weaver.scalacheck.Checkers
 
-final class UseOnceSecretSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
+object UseOnceSecretSuite extends SimpleIOSuite with Checkers {
+  implicit val charArrayShow: Show[Array[Char]] =
+    Show.show(_.mkString("Array(", ", ", ")"))
+
   test("UseOnceSecret.nullifies") {
-    PropF.forAllF { (value: Array[Char]) =>
+    forall { (value: Array[Char]) =>
       UseOnceSecret[IO](value)
         .flatMap(_.useOnce(_ => IO.unit))
-        .flatMap(_ => IO(value.forall(_ == ' ')))
-        .assert
+        .flatMap(_ => IO(expect(value.forall(_ == ' '))))
     }
   }
 
   test("UseOnceSecret.useOnce") {
-    PropF.forAllF { (value: Array[Char]) =>
+    forall { (value: Array[Char]) =>
       UseOnceSecret[IO](value)
-        .flatMap(_.useOnce(s => IO(s eq value)))
-        .assert
+        .flatMap(_.useOnce(s => IO(expect(s eq value))))
     }
   }
 
   test("UseOnceSecret.useTwice") {
-    PropF.forAllF { (value: Array[Char]) =>
+    forall { (value: Array[Char]) =>
       UseOnceSecret[IO](value)
         .map(_.useOnce(_ => IO.unit))
         .flatMap(use => (use, use).parTupled)
         .attemptNarrow[IllegalStateException]
-        .map(_.isLeft)
-        .assert
+        .map(result => expect(result.isLeft))
     }
   }
 }

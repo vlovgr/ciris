@@ -11,12 +11,13 @@ import cats.effect.IO
 import ciris._
 import io.circe.Json
 import io.circe.syntax._
-import munit.{CatsEffectSuite, ScalaCheckEffectSuite}
 import org.scalacheck.Arbitrary.arbitrary
 import org.scalacheck.Gen
-import org.scalacheck.Prop.forAll
+import weaver.Expectations
+import weaver.SimpleIOSuite
+import weaver.scalacheck.Checkers
 
-final class CirceYamlSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
+object CirceYamlSuite extends SimpleIOSuite with Checkers {
   val jsonGen: Gen[Json] = {
     val leaf =
       Gen.oneOf(
@@ -34,48 +35,48 @@ final class CirceYamlSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
     )
   }
 
-  property("yamlConfigDecoder.roundTrip") {
+  test("yamlConfigDecoder.roundTrip") {
     val codec = yamlConfigDecoder.asInstanceOf[ConfigCodec[String, Json]]
-    forAll(jsonGen) { json =>
-      assertEquals(codec.decode(None, codec.encode(json)), Right(json))
+    forall(jsonGen) { json =>
+      expect.same(Right(json), codec.decode(None, codec.encode(json)))
     }
   }
 
-  test("yamlConfigDecoder.default") {
+  pureTest("yamlConfigDecoder.default") {
     val json = Json.obj("port" -> 9000.asJson, "hosts" -> List("a", "b").asJson)
     val value = env("API").as[Json].default(json)
-    assertEquals(
-      value.fields.toList.map(_.defaultValue),
-      List(Some("""{"port":9000,"hosts":["a","b"]}"""))
+    expect.eql(
+      List(Some("""{"port":9000,"hosts":["a","b"]}""")),
+      value.fields.toList.map(_.defaultValue)
     )
   }
 
-  test("circeYamlConfigCodec") {
+  pureTest("circeYamlConfigCodec") {
     val codec = circeYamlConfigCodec[List[Int]]("List[Int]")
-    assertEquals(codec.encode(List(80, 443)), "[80,443]")
-    assertEquals(codec.decode(None, codec.encode(List(80, 443))), Right(List(80, 443)))
-    assertEquals(codec.typeName, Some("List[Int]"))
+    expect.eql("[80,443]", codec.encode(List(80, 443))) and
+      expect.same(Right(List(80, 443)), codec.decode(None, codec.encode(List(80, 443)))) and
+      expect.eql(Some("List[Int]"), codec.typeName)
   }
 
   test("circeYamlConfigDecoder.success") {
     default("123")
       .as[Int](circeYamlConfigDecoder("Int"))
       .load[IO]
-      .assertEquals(123)
+      .map(expect.eql(123, _))
   }
 
   test("circeYamlConfigDecoder.success.noquotes") {
     default("abc")
       .as[String](circeYamlConfigDecoder("String"))
       .load[IO]
-      .assertEquals("abc")
+      .map(expect.eql("abc", _))
   }
 
   test("circeYamlConfigDecoder.success.quotes") {
     default("\"abc\"")
       .as[String](circeYamlConfigDecoder("String"))
       .load[IO]
-      .assertEquals("abc")
+      .map(expect.eql("abc", _))
   }
 
   test("circeYamlConfigDecoder.invalid.noquotes") {
@@ -116,17 +117,16 @@ final class CirceYamlSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
     )
   }
 
-  test("circeYamlConfigDecoder.typeName") {
+  pureTest("circeYamlConfigDecoder.typeName") {
     val fields = env("A").as[Int](circeYamlConfigDecoder("Int")).fields
-    assertEquals(fields.toList.map(_.typeName), List(Some("Int")))
+    expect.eql(List(Some("Int")), fields.toList.map(_.typeName))
   }
 
   test("yamlConfigDecoder.success") {
     default("123")
       .as[Json]
       .load[IO]
-      .map(_.asNumber.flatMap(_.toInt).contains(123))
-      .assert
+      .map(json => expect(json.asNumber.flatMap(_.toInt).contains(123)))
   }
 
   test("yamlConfigDecoder.invalid") {
@@ -157,35 +157,27 @@ final class CirceYamlSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
     )
   }
 
-  test("yamlConfigDecoder.typeName") {
-    assertEquals(env("A").as[Json].fields.toList.map(_.typeName), List(Some("Yaml")))
+  pureTest("yamlConfigDecoder.typeName") {
+    expect.eql(List(Some("Yaml")), env("A").as[Json].fields.toList.map(_.typeName))
   }
 
-  def checkError[A](value: ConfigValue[IO, A], message: String) =
+  def checkError[A](value: ConfigValue[IO, A], message: String): IO[Expectations] =
     value
       .attempt[IO]
-      .flatMap {
-        case Left(error) =>
-          IO(
-            assert(
-              error.messages === Chain.one(message),
-              s"Got messages:\n\n${error.messages}\n\nExpected message:\n\n$message"
-            )
-          )
-        case Right(a) => IO(fail(s"expected error, got $a"))
+      .map {
+        case Left(error) => expect.eql(Chain.one(message), error.messages)
+        case Right(a)    => failure(s"expected error, got $a")
       }
 
-  def checkErrorPrefix[A](value: ConfigValue[IO, A], prefix: String) =
+  def checkErrorPrefix[A](value: ConfigValue[IO, A], prefix: String): IO[Expectations] =
     value
       .attempt[IO]
-      .flatMap {
+      .map {
         case Left(error) =>
-          IO(
-            assert(
-              error.messages.size == 1 && error.messages.forall(_.startsWith(prefix)),
-              s"Got messages:\n\n${error.messages}\n\nExpected message starting with:\n\n$prefix"
-            )
+          expect(
+            error.messages.size == 1 && error.messages.forall(_.startsWith(prefix)),
+            s"Got messages:\n\n${error.messages}\n\nExpected message starting with:\n\n$prefix"
           )
-        case Right(a) => IO(fail(s"expected error, got $a"))
+        case Right(a) => failure(s"expected error, got $a")
       }
 }

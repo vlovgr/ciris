@@ -6,6 +6,7 @@
 
 package ciris
 
+import cats.Show
 import java.nio.charset.{Charset, StandardCharsets}
 import java.nio.file.{Path, Paths}
 import org.scalacheck.{Arbitrary, Gen}
@@ -16,6 +17,9 @@ private[ciris] trait GeneratorsRuntimePlatform {
 
   implicit val pathArbitrary: Arbitrary[Path] =
     Arbitrary(pathGen)
+
+  implicit val pathShow: Show[Path] =
+    Show.fromToString
 
   val charsetGen: Gen[Charset] =
     Gen.oneOf(
@@ -29,4 +33,7 @@ private[ciris] trait GeneratorsRuntimePlatform {
 
   implicit val charsetArbitrary: Arbitrary[Charset] =
     Arbitrary(charsetGen)
+
+  implicit val charsetShow: Show[Charset] =
+    Show.fromToString
 }

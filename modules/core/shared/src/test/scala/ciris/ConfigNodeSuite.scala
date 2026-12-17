@@ -13,9 +13,10 @@ import cats.effect.kernel.Resource
 import cats.syntax.all._
 import ciris.ConfigNode.{Alt, As, Cases, Constant, Default, Dynamic, Failed, IMap, Key, Mapped}
 import ciris.ConfigNode.{Optional, Or, Product, Select, Tupled, Unknown}
-import munit.FunSuite
+import weaver.Expectations
+import weaver.FunSuite
 
-final class ConfigNodeSpec extends FunSuite {
+object ConfigNodeSuite extends FunSuite {
   val key: ConfigKey = ConfigKey("key")
   val key2: ConfigKey = ConfigKey("key2")
   val key3: ConfigKey = ConfigKey("key3")
@@ -29,10 +30,9 @@ final class ConfigNodeSpec extends FunSuite {
 
   val inverse: String => String = _.trim
 
-  def checkIMap(node: ConfigNode, value: Any, expected: (Any, ConfigNode)): Unit =
-    node match {
-      case IMap(inverse, node) => assertEquals((inverse(value), node), expected)
-      case node                => fail(s"Expected IMap, got $node")
+  def checkIMap(node: ConfigNode, value: Any, expected: (Any, ConfigNode)): Expectations =
+    matches(node) { case IMap(inverse, node) =>
+      expect.same(expected, (inverse(value), node))
     }
 
   test("ConfigValue.async") {
@@ -40,79 +40,78 @@ final class ConfigNodeSpec extends FunSuite {
       IO(callback(Right(loaded.covary[IO]))).as(Option.empty[IO[Unit]])
     }
 
-    assertEquals(value.node, Unknown)
+    expect.same(Unknown, value.node)
   }
 
   test("ConfigValue.async_") {
     val value = ConfigValue.async_[IO, String](_(Right(loaded.covary[IO])))
-    assertEquals(value.node, Unknown)
+    expect.same(Unknown, value.node)
   }
 
   test("ConfigValue.blocking") {
-    assertEquals(ConfigValue.blocking(loaded).node, Unknown)
+    expect.same(Unknown, ConfigValue.blocking(loaded).node)
   }
 
   test("ConfigValue.default") {
-    assertEquals(ConfigValue.default("value").node, Constant("value"))
+    expect.same(Constant("value"), ConfigValue.default("value").node)
   }
 
   test("ConfigValue.eval") {
-    assertEquals(ConfigValue.eval(IO.pure(loaded.covary[IO])).node, Unknown)
+    expect.same(Unknown, ConfigValue.eval(IO.pure(loaded.covary[IO])).node)
   }
 
   test("ConfigValue.failed") {
-    assertEquals(ConfigValue.failed[String](ConfigError("error")).node, Failed)
+    expect.same(Failed, ConfigValue.failed[String](ConfigError("error")).node)
   }
 
   test("ConfigValue.loaded") {
-    assertEquals(loaded.node, Key(key, None))
+    expect.same(Key(key, None), loaded.node)
   }
 
   test("ConfigValue.missing") {
-    assertEquals(ConfigValue.missing[String](key).node, Key(key, None))
+    expect.same(Key(key, None), ConfigValue.missing[String](key).node)
   }
 
   test("ConfigValue.missing.description") {
-    assertEquals(ConfigValue.missing[String]("key").node, Key(key, None))
+    expect.same(Key(key, None), ConfigValue.missing[String]("key").node)
   }
 
   test("ConfigValue.resource") {
     val value = ConfigValue.resource(Resource.pure[IO, ConfigValue[IO, String]](loaded))
-    assertEquals(value.node, Unknown)
+    expect.same(Unknown, value.node)
   }
 
   test("ConfigValue.source") {
-    assertEquals(ConfigValue.source(key2)(ConfigValue.suspend(loaded)).node, Key(key2, None))
+    expect.same(Key(key2, None), ConfigValue.source(key2)(ConfigValue.suspend(loaded)).node)
   }
 
   test("ConfigValue.source.typeName") {
     val value = ConfigValue.source(key2, "Port")(ConfigValue.suspend(loaded))
-    assertEquals(value.node, Key(key2, Some("Port")))
+    expect.same(Key(key2, Some("Port")), value.node)
   }
 
   test("ConfigValue.suspend") {
-    assertEquals(ConfigValue.suspend(loaded).node, Unknown)
+    expect.same(Unknown, ConfigValue.suspend(loaded).node)
   }
 
   test("ConfigValue#alt") {
-    assertEquals(loaded.alt(loaded2).node, Alt(List(Key(key, None), Key(key2, None))))
+    expect.same(Alt(List(Key(key, None), Key(key2, None))), loaded.alt(loaded2).node)
   }
 
   test("ConfigValue#alt.flatten") {
     val expected = Alt(List(Key(key, None), Key(key2, None), Key(key3, None)))
-    assertEquals(loaded.alt(loaded2).alt(loaded3).node, expected)
-    assertEquals(loaded.alt(loaded2.alt(loaded3)).node, expected)
+    expect.same(expected, loaded.alt(loaded2).alt(loaded3).node) and
+      expect.same(expected, loaded.alt(loaded2.alt(loaded3)).node)
   }
 
   test("ConfigValue#as") {
     val expected = As(ConfigDecoder.stringIntConfigDecoder, Key(key, None))
-    assertEquals(loaded.as[Int].node, expected)
+    expect.same(expected, loaded.as[Int].node)
   }
 
   test("ConfigValue#base64") {
-    loaded.base64.node match {
-      case As(_, As(_, As(_, Key(`key`, None)))) => ()
-      case node                                  => fail(s"unexpected node $node")
+    matches(loaded.base64.node) { case As(_, As(_, As(_, Key(`key`, None)))) =>
+      success
     }
   }
 
@@ -123,103 +122,103 @@ final class ConfigNodeSpec extends FunSuite {
     }
 
     val expected = Cases(Key(key, None), List(("a", Key(key2, None)), ("b", Key(key3, None))))
-    assertEquals(value.node, expected)
+    expect.same(expected, value.node)
   }
 
   test("ConfigValue#cases.empty") {
-    assertEquals(loaded.cases(Nil)(_ => loaded2).node, Cases(Key(key, None), Nil))
+    expect.same(Cases(Key(key, None), Nil), loaded.cases(Nil)(_ => loaded2).node)
   }
 
   test("ConfigValue#covary") {
-    assertEquals(loaded.covary[IO].node, Key(key, None))
+    expect.same(Key(key, None), loaded.covary[IO].node)
   }
 
   test("ConfigValue#default") {
-    assertEquals(loaded.default("default").node, Default("default", Key(key, None)))
+    expect.same(Default("default", Key(key, None)), loaded.default("default").node)
   }
 
   test("ConfigValue#describe") {
     val expected = ConfigNode.Described("description", Key(key, None))
-    assertEquals(loaded.describe("description").node, expected)
+    expect.same(expected, loaded.describe("description").node)
   }
 
   test("ConfigValue#evalFlatMap") {
     val value = loaded.evalFlatMap(_ => IO.pure(loaded2.covary[IO]))
-    assertEquals(value.node, Dynamic(Mapped(Key(key, None))))
+    expect.same(Dynamic(Mapped(Key(key, None))), value.node)
   }
 
   test("ConfigValue#evalMap") {
-    assertEquals(loaded.evalMap(IO.pure).node, Mapped(Key(key, None)))
+    expect.same(Mapped(Key(key, None)), loaded.evalMap(IO.pure).node)
   }
 
   test("ConfigValue#evalImap") {
     val value = loaded.evalImap(IO.pure)(inverse)
-    assertEquals(value.node, ConfigNode.imap(inverse, Key(key, None)))
+    expect.same(ConfigNode.imap(inverse, Key(key, None)), value.node)
   }
 
   test("ConfigValue#evalTap") {
-    assertEquals(loaded.evalTap(_ => IO.unit).node, Key(key, None))
+    expect.same(Key(key, None), loaded.evalTap(_ => IO.unit).node)
   }
 
   test("ConfigValue#evalAttemptTap") {
-    assertEquals(loaded.evalAttemptTap(_ => IO.unit).node, Key(key, None))
+    expect.same(Key(key, None), loaded.evalAttemptTap(_ => IO.unit).node)
   }
 
   test("ConfigValue#flatMap") {
-    assertEquals(loaded.flatMap(_ => loaded2).node, Dynamic(Key(key, None)))
+    expect.same(Dynamic(Key(key, None)), loaded.flatMap(_ => loaded2).node)
   }
 
   test("ConfigValue#ifS") {
     val value = loaded.as[Boolean].ifS(loaded2, loaded3)
     val condition = As(ConfigDecoder.stringBooleanConfigDecoder, Key(key, None))
     val expected = Cases(condition, List((true, Key(key2, None)), (false, Key(key3, None))))
-    assertEquals(value.node, expected)
+    expect.same(expected, value.node)
   }
 
   test("ConfigValue#imap") {
-    assertEquals(loaded.imap(identity)(inverse).node, ConfigNode.imap(inverse, Key(key, None)))
+    expect.same(ConfigNode.imap(inverse, Key(key, None)), loaded.imap(identity)(inverse).node)
   }
 
   test("ConfigValue#map") {
-    assertEquals(loaded.map(_.length).node, Mapped(Key(key, None)))
+    expect.same(Mapped(Key(key, None)), loaded.map(_.length).node)
   }
 
   test("ConfigValue#option") {
-    assertEquals(loaded.option.node, Optional(Key(key, None)))
+    expect.same(Optional(Key(key, None)), loaded.option.node)
   }
 
   test("ConfigValue#or") {
-    assertEquals(loaded.or(loaded2).node, Or(List(Key(key, None), Key(key2, None))))
+    expect.same(Or(List(Key(key, None), Key(key2, None))), loaded.or(loaded2).node)
   }
 
   test("ConfigValue#or.flatten") {
     val expected = Or(List(Key(key, None), Key(key2, None), Key(key3, None)))
-    assertEquals(loaded.or(loaded2).or(loaded3).node, expected)
-    assertEquals(loaded.or(loaded2.or(loaded3)).node, expected)
+    expect.same(expected, loaded.or(loaded2).or(loaded3).node) and
+      expect.same(expected, loaded.or(loaded2.or(loaded3)).node)
   }
 
   test("ConfigValue#or.default") {
     val expected = Or(List(Key(key, None), Constant("default")))
-    assertEquals(loaded.or(default("default")).node, expected)
+    expect.same(expected, loaded.or(default("default")).node)
   }
 
   test("ConfigValue#redacted") {
-    assertEquals(loaded.redacted.node, ConfigNode.Secret(Key(key, None)))
+    expect.same(ConfigNode.Secret(Key(key, None)), loaded.redacted.node)
   }
 
   test("ConfigValue#secret") {
-    assertEquals(loaded.secret.node, ConfigNode.Secret(Key(key, None)))
+    expect.same(ConfigNode.Secret(Key(key, None)), loaded.secret.node)
   }
 
   test("ConfigValue#select") {
     val value = loaded.map(_.asLeft[String]).select(loaded2.map(a => (b: String) => a ++ b))
-    assertEquals(value.node, Select(Mapped(Key(key, None)), Mapped(Key(key2, None))))
+    expect.same(Select(Mapped(Key(key, None)), Mapped(Key(key2, None))), value.node)
   }
 
   test("ConfigValue#useOnceSecret") {
-    assertEquals(
-      loaded.map(_.toCharArray).useOnceSecret.node,
-      ConfigNode.Secret(Mapped(Key(key, None)))
+    expect.same(
+      ConfigNode.Secret(Mapped(Key(key, None))),
+      loaded.map(_.toCharArray).useOnceSecret.node
     )
   }
 
@@ -227,46 +226,46 @@ final class ConfigNodeSpec extends FunSuite {
     val value = loaded.as[Boolean].whenS(loaded2)
     val condition = As(ConfigDecoder.stringBooleanConfigDecoder, Key(key, None))
     val expected = Cases(condition, List((true, Mapped(Key(key2, None))), (false, Constant(None))))
-    assertEquals(value.node, expected)
+    expect.same(expected, value.node)
   }
 
   test("ConfigValue#combinators") {
     val value = loaded.as[Int].default(1).secret
     val expected =
       ConfigNode.Secret(Default(1, As(ConfigDecoder.stringIntConfigDecoder, Key(key, None))))
-    assertEquals(value.node, expected)
+    expect.same(expected, value.node)
   }
 
   test("env") {
-    assertEquals(env("API_KEY").node, Key(ConfigKey.env("API_KEY"), Some("String")))
+    expect.same(Key(ConfigKey.env("API_KEY"), Some("String")), env("API_KEY").node)
   }
 
   test("prop") {
-    assertEquals(prop("api.key").node, Key(ConfigKey.prop("api.key"), Some("String")))
+    expect.same(Key(ConfigKey.prop("api.key"), Some("String")), prop("api.key").node)
   }
 
   test("FlatMap.ap") {
     val ff = loaded.map(a => (b: String) => a ++ b)
     val value = FlatMap[ConfigValue[Effect, *]].ap(ff)(loaded2)
-    assertEquals(value.node, Product(List(Mapped(Key(key, None)), Key(key2, None))))
+    expect.same(Product(List(Mapped(Key(key, None)), Key(key2, None))), value.node)
   }
 
   test("FlatMap.ap2") {
     val ff = ConfigValue.default((a: String, b: String) => a ++ b)
     val value = FlatMap[ConfigValue[Effect, *]].ap2(ff)(loaded, loaded2)
-    assertEquals(value.node, Product(List(ff.node, Key(key, None), Key(key2, None))))
+    expect.same(Product(List(ff.node, Key(key, None), Key(key2, None))), value.node)
   }
 
   test("FlatMap.ifM") {
     val value = loaded.as[Boolean].ifM(loaded2, loaded3)
     val condition = As(ConfigDecoder.stringBooleanConfigDecoder, Key(key, None))
     val expected = Cases(condition, List((true, Key(key2, None)), (false, Key(key3, None))))
-    assertEquals(value.node, expected)
+    expect.same(expected, value.node)
   }
 
   test("FlatMap.imap") {
     val value = FlatMap[ConfigValue[Effect, *]].imap(loaded)(identity)(inverse)
-    assertEquals(value.node, ConfigNode.imap(inverse, Key(key, None)))
+    expect.same(ConfigNode.imap(inverse, Key(key, None)), value.node)
   }
 
   test("FlatMap.imapN") {
@@ -276,50 +275,50 @@ final class ConfigNodeSpec extends FunSuite {
 
   test("FlatMap.map2") {
     val value = loaded.map2(loaded2)(_ ++ _)
-    assertEquals(value.node, Mapped(Tupled(Key(key, None), Key(key2, None))))
+    expect.same(Mapped(Tupled(Key(key, None), Key(key2, None))), value.node)
   }
 
   test("FlatMap.product") {
     val value = FlatMap[ConfigValue[Effect, *]].product(loaded, loaded2)
-    assertEquals(value.node, Tupled(Key(key, None), Key(key2, None)))
+    expect.same(Tupled(Key(key, None), Key(key2, None)), value.node)
   }
 
   test("FlatMap.productL") {
-    assertEquals((loaded <* loaded2).node, Product(List(Key(key, None), Key(key2, None))))
+    expect.same(Product(List(Key(key, None), Key(key2, None))), (loaded <* loaded2).node)
   }
 
   test("FlatMap.productR") {
-    assertEquals((loaded *> loaded2).node, Product(List(Key(key, None), Key(key2, None))))
+    expect.same(Product(List(Key(key, None), Key(key2, None))), (loaded *> loaded2).node)
   }
 
   test("FlatMap.productR.flatten") {
     val expected = Product(List(Key(key, None), Key(key2, None), Key(key3, None)))
-    assertEquals((loaded *> loaded2 *> loaded3).node, expected)
+    expect.same(expected, (loaded *> loaded2 *> loaded3).node)
   }
 
   test("FlatMap.mapN") {
     val value = (loaded, loaded2).mapN(_ ++ _)
-    assertEquals(value.node, Mapped(Tupled(Key(key, None), Key(key2, None))))
+    expect.same(Mapped(Tupled(Key(key, None), Key(key2, None))), value.node)
   }
 
   test("FlatMap.flatMap") {
-    assertEquals((loaded >> loaded2).node, Dynamic(Key(key, None)))
+    expect.same(Dynamic(Key(key, None)), (loaded >> loaded2).node)
   }
 
   test("Par.ap") {
     val ff = par(loaded.map(a => (b: String) => a ++ b))
     val value = Apply[ConfigValue.Par[Effect, *]].ap(ff)(par(loaded2))
-    assertEquals(value.unwrap.node, Product(List(Mapped(Key(key, None)), Key(key2, None))))
+    expect.same(Product(List(Mapped(Key(key, None)), Key(key2, None))), value.unwrap.node)
   }
 
   test("Par.product") {
     val value = Apply[ConfigValue.Par[Effect, *]].product(par(loaded), par(loaded2))
-    assertEquals(value.unwrap.node, Tupled(Key(key, None), Key(key2, None)))
+    expect.same(Tupled(Key(key, None), Key(key2, None)), value.unwrap.node)
   }
 
   test("Par.imap") {
     val value = Apply[ConfigValue.Par[Effect, *]].imap(par(loaded))(identity)(inverse)
-    assertEquals(value.unwrap.node, ConfigNode.imap(inverse, Key(key, None)))
+    expect.same(ConfigNode.imap(inverse, Key(key, None)), value.unwrap.node)
   }
 
   test("Par.parImapN") {
@@ -335,19 +334,19 @@ final class ConfigNodeSpec extends FunSuite {
 
   test("Par.parMapN") {
     val value = (loaded, loaded2).parMapN(_ ++ _)
-    assertEquals(value.node, Mapped(Tupled(Key(key, None), Key(key2, None))))
+    expect.same(Mapped(Tupled(Key(key, None), Key(key2, None))), value.node)
   }
 
   test("Par.parMapN.3") {
     val value = (loaded, loaded2, loaded3).parMapN(_ ++ _ ++ _)
-    assertEquals(
-      value.node,
-      Mapped(Tupled(Key(key, None), Tupled(Key(key2, None), Key(key3, None))))
+    expect.same(
+      Mapped(Tupled(Key(key, None), Tupled(Key(key2, None), Key(key3, None)))),
+      value.node
     )
   }
 
   test("Par.parTupled") {
     val value = (loaded, loaded2).parTupled
-    assertEquals(value.node, Mapped(Tupled(Key(key, None), Key(key2, None))))
+    expect.same(Mapped(Tupled(Key(key, None), Key(key2, None))), value.node)
   }
 }

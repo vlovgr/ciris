@@ -12,15 +12,15 @@ import cats.effect.IO
 import cats.effect.Ref
 import cats.effect.kernel.Resource
 import cats.syntax.all._
-import munit.CatsEffectSuite
-import munit.ScalaCheckEffectSuite
 import org.scalacheck.Arbitrary.arbitrary
 import org.scalacheck.Gen
-import org.scalacheck.effect.PropF
 import java.util.Base64
 import scala.util.Try
+import weaver.Expectations
+import weaver.SimpleIOSuite
+import weaver.scalacheck.Checkers
 
-final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite with Generators {
+object ConfigValueSuite extends SimpleIOSuite with Checkers with Generators {
   val defaultValue: String = "defaultValue"
   val defaultError: ConfigError = ConfigError.Empty
   val default: ConfigValue[Effect, String] = ConfigValue.default(defaultValue)
@@ -57,49 +57,42 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   val missingError2: ConfigError = ConfigError.Missing(missingKey2)
   val missing2: ConfigValue[Effect, String] = ConfigValue.missing(missingKey2)
 
-  def failedWith[F[_], A](error: ConfigError): ConfigValue[F, A] =
+  def failedWith[G[_], A](error: ConfigError): ConfigValue[G, A] =
     ConfigValue.failed(error)
 
-  def loadedWith[F[_], A](error: ConfigError, key: Option[ConfigKey], value: A): ConfigValue[F, A] =
+  def loadedWith[G[_], A](error: ConfigError, key: Option[ConfigKey], value: A): ConfigValue[G, A] =
     ConfigValue.pure(ConfigEntry.Loaded(error, key, value))
 
-  def defaultWith[F[_], A](error: ConfigError, value: A): ConfigValue[F, A] =
+  def defaultWith[G[_], A](error: ConfigError, value: A): ConfigValue[G, A] =
     ConfigValue.pure(ConfigEntry.Default(error, value))
 
   def check[A](
     actual: ConfigValue[IO, A],
     expected: ConfigValue[IO, A]
-  )(implicit eq: Eq[A]): IO[Unit] = {
-    val eqEntry = Eq[ConfigEntry[A]]
+  )(implicit eq: Eq[A]): IO[Expectations] = {
     val actualEntry = actual.to[IO].use(IO.pure)
     val expectedEntry = expected.to[IO].use(IO.pure)
 
     (actualEntry, expectedEntry).mapN { case (actualEntry, expectedEntry) =>
-      eqEntry.eqv(actualEntry, expectedEntry)
-    }.assert
+      expect.eql(expectedEntry, actualEntry)
+    }
   }
 
-  def checkError[A](actual: ConfigValue[IO, A], expected: ConfigError): IO[Unit] = {
-    val eqError = Eq[ConfigError]
-    val actualError = actual.to[IO].use(IO.pure).map(_.error)
-    actualError.map(eqError.eqv(_, expected)).assert
-  }
+  def checkError[A](actual: ConfigValue[IO, A], expected: ConfigError): IO[Expectations] =
+    actual.to[IO].use(IO.pure).map(entry => expect.eql(expected, entry.error))
 
   def checkAttempt[A](actual: ConfigValue[IO, A], expected: Either[ConfigError, A])(
     implicit eq: Eq[A]
-  ): IO[Unit] = {
-    val actualAttempted = actual.attempt
-    val attemptEq = Eq[Either[ConfigError, A]]
-    actualAttempted.map(attemptEq.eqv(_, expected)).assert
-  }
+  ): IO[Expectations] =
+    actual.attempt.map(expect.eql(expected, _))
 
   def checkLoad[A](actual: ConfigValue[IO, A], expected: A)(
     implicit eq: Eq[A]
-  ): IO[Unit] =
-    actual.load.map(eq.eqv(_, expected)).assert
+  ): IO[Expectations] =
+    actual.load.map(expect.eql(expected, _))
 
-  def checkLoadFail[A](actual: ConfigValue[IO, A]): IO[Unit] =
-    actual.load.attempt.map(_.isLeft).assert
+  def checkLoadFail[A](actual: ConfigValue[IO, A]): IO[Expectations] =
+    actual.load.attempt.map(result => expect(result.isLeft))
 
   def unexpected[A]: ConfigValue[IO, A] =
     ConfigValue.eval(IO.raiseError[ConfigValue[IO, A]](new IllegalStateException("unexpected")))
@@ -449,28 +442,28 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   }
 
   test("ConfigValue.default.eqv or(default)") {
-    PropF.forAllF { (value: ConfigValue[IO, String], a: String) =>
+    forall { (value: ConfigValue[IO, String], a: String) =>
       val default = value.default(a).to[IO].attempt
       val or = value.or(ciris.default(a)).to[IO].attempt
 
       (default, or).tupled.use {
-        case (Left(_), Left(_))   => IO.pure(true)
-        case (Right(a), Right(b)) => IO.pure(a === b)
-        case (_, _)               => IO.pure(false)
-      }.assert
+        case (Left(_), Left(_))   => IO.pure(success)
+        case (Right(a), Right(b)) => IO.pure(expect.eql(b, a))
+        case (a, b)               => IO.pure(failure(s"expected $b, found $a"))
+      }
     }
   }
 
   test("ConfigValue.describe") {
-    PropF.forAllF { (value: ConfigValue[IO, String], description: String) =>
+    forall { (value: ConfigValue[IO, String], description: String) =>
       val described = value.describe(description).to[IO].attempt
       val original = value.to[IO].attempt
 
       (described, original).tupled.use {
-        case (Left(_), Left(_))   => IO.pure(true)
-        case (Right(a), Right(b)) => IO.pure(a === b)
-        case (_, _)               => IO.pure(false)
-      }.assert
+        case (Left(_), Left(_))   => IO.pure(success)
+        case (Right(a), Right(b)) => IO.pure(expect.eql(b, a))
+        case (a, b)               => IO.pure(failure(s"expected $b, found $a"))
+      }
     }
   }
 
@@ -562,73 +555,97 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
 
   test("ConfigValue.evalTap.loaded") {
     Ref[IO].empty[Option[String]].flatMap { capture =>
-      checkLoad(
-        loaded.evalTap(s => capture.set(s.some)),
-        loadedValue
-      ) *> capture.get.assertEquals(loadedValue.some)
+      (
+        checkLoad(
+          loaded.evalTap(s => capture.set(s.some)),
+          loadedValue
+        ),
+        capture.get.map(expect.eql(loadedValue.some, _))
+      ).mapN(_ and _)
     }
   }
 
   test("ConfigValue.evalTap.default") {
     Ref[IO].empty[Option[String]].flatMap { capture =>
-      checkLoad(
-        default.evalTap(s => capture.set(s.some)),
-        defaultValue
-      ) *> capture.get.assertEquals(defaultValue.some)
+      (
+        checkLoad(
+          default.evalTap(s => capture.set(s.some)),
+          defaultValue
+        ),
+        capture.get.map(expect.eql(defaultValue.some, _))
+      ).mapN(_ and _)
     }
   }
 
   test("ConfigValue.evalTap.missing") {
     Ref[IO].empty[Option[String]].flatMap { capture =>
-      checkError(
-        missing.evalTap(s => capture.set(s.some)),
-        missingError
-      ) *> capture.get.assertEquals(none)
+      (
+        checkError(
+          missing.evalTap(s => capture.set(s.some)),
+          missingError
+        ),
+        capture.get.map(expect.eql(none[String], _))
+      ).mapN(_ and _)
     }
   }
 
   test("ConfigValue.evalTap.failed") {
     Ref[IO].empty[Option[String]].flatMap { capture =>
-      checkError(
-        failed.evalTap(s => capture.set(s.some)),
-        failedError
-      ) *> capture.get.assertEquals(none)
+      (
+        checkError(
+          failed.evalTap(s => capture.set(s.some)),
+          failedError
+        ),
+        capture.get.map(expect.eql(none[String], _))
+      ).mapN(_ and _)
     }
   }
 
   test("ConfigValue.evalAttemptTap.loaded") {
     Ref[IO].empty[Option[Either[ConfigError, String]]].flatMap { capture =>
-      checkLoad(
-        loaded.evalAttemptTap(s => capture.set(s.some)),
-        loadedValue
-      ) *> capture.get.assertEquals(loadedValue.asRight.some)
+      (
+        checkLoad(
+          loaded.evalAttemptTap(s => capture.set(s.some)),
+          loadedValue
+        ),
+        capture.get.map(expect.eql(loadedValue.asRight[ConfigError].some, _))
+      ).mapN(_ and _)
     }
   }
 
   test("ConfigValue.evalAttemptTap.default") {
     Ref[IO].empty[Option[Either[ConfigError, String]]].flatMap { capture =>
-      checkLoad(
-        default.evalAttemptTap(s => capture.set(s.some)),
-        defaultValue
-      ) *> capture.get.assertEquals(defaultValue.asRight.some)
+      (
+        checkLoad(
+          default.evalAttemptTap(s => capture.set(s.some)),
+          defaultValue
+        ),
+        capture.get.map(expect.eql(defaultValue.asRight[ConfigError].some, _))
+      ).mapN(_ and _)
     }
   }
 
   test("ConfigValue.evalAttemptTap.missing") {
     Ref[IO].empty[Option[Either[ConfigError, String]]].flatMap { capture =>
-      checkError(
-        missing.evalAttemptTap(s => capture.set(s.some)),
-        missingError
-      ) *> capture.get.assertEquals(missingError.asLeft.some)
+      (
+        checkError(
+          missing.evalAttemptTap(s => capture.set(s.some)),
+          missingError
+        ),
+        capture.get.map(expect.eql(missingError.asLeft[String].some, _))
+      ).mapN(_ and _)
     }
   }
 
   test("ConfigValue.evalAttemptTap.failed") {
     Ref[IO].empty[Option[Either[ConfigError, String]]].flatMap { capture =>
-      checkError(
-        failed.evalAttemptTap(s => capture.set(s.some)),
-        failedError
-      ) *> capture.get.assertEquals(failedError.asLeft.some)
+      (
+        checkError(
+          failed.evalAttemptTap(s => capture.set(s.some)),
+          failedError
+        ),
+        capture.get.map(expect.eql(failedError.asLeft[String].some, _))
+      ).mapN(_ and _)
     }
   }
 
@@ -720,15 +737,19 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
 
   sequential.foreach { case (name, first, second, expected) =>
     test(s"ConfigValue.ifS.$name") {
-      check(first.map(_ => true).ifS(second, unexpected), expected) >>
+      (
+        check(first.map(_ => true).ifS(second, unexpected), expected),
         check(first.map(_ => false).ifS(unexpected, second), expected)
+      ).mapN(_ and _)
     }
   }
 
   sequential.foreach { case (name, first, second, expected) =>
     test(s"ConfigValue.whenS.$name") {
-      check(first.map(_ => true).whenS(second), expected.map(_.some)) >>
+      (
+        check(first.map(_ => true).whenS(second), expected.map(_.some)),
         check(first.map(_ => false).whenS(unexpected[String]), first.map(_ => none[String]))
+      ).mapN(_ and _)
     }
   }
 
@@ -765,15 +786,15 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   }
 
   test("ConfigValue.option.eqv map(_.some).default(None)") {
-    PropF.forAllF { (value: ConfigValue[IO, String]) =>
+    forall { (value: ConfigValue[IO, String]) =>
       val option = value.option.to[IO].attempt
       val default = value.map(_.some).default(None).to[IO].attempt
 
       (option, default).tupled.use {
-        case (Left(_), Left(_))   => IO.pure(true)
-        case (Right(a), Right(b)) => IO.pure(a === b)
-        case (_, _)               => IO.pure(false)
-      }.assert
+        case (Left(_), Left(_))   => IO.pure(success)
+        case (Right(a), Right(b)) => IO.pure(expect.eql(b, a))
+        case (a, b)               => IO.pure(failure(s"expected $b, found $a"))
+      }
     }
   }
 
@@ -1045,11 +1066,11 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
     val output =
       ConfigValue.resource(input).resource[IO]
 
-    assert(!acquired && !released)
+    val unused = expect(!acquired && !released)
 
     output
-      .use(_ => IO(assert(acquired)))
-      .flatMap(_ => IO(assert(released)))
+      .use(_ => IO(expect(acquired)))
+      .map(used => unused and used and expect(released))
   }
 
   test("ConfigValue.secret.default") {
@@ -1131,7 +1152,7 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
     Try(new String(Base64.getDecoder.decode(s.replaceAll("\\s+", "").getBytes("UTF-8")), "UTF-8"))
 
   test("ConfigValue.base64") {
-    PropF.forAllF { (s: String) =>
+    forall { (s: String) =>
       check(
         ConfigValue.default(base64(s)).base64,
         ConfigValue.default(s)
@@ -1140,7 +1161,7 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   }
 
   test("ConfigValue.secret.base64") {
-    PropF.forAllF { (s: String) =>
+    forall { (s: String) =>
       check(
         ConfigValue.default(base64(s)).secret.base64,
         ConfigValue.default(s).secret
@@ -1149,8 +1170,8 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   }
 
   test("ConfigValue.base64.error") {
-    val gen = arbitrary[String].suchThat(decodeBase64(_).isFailure)
-    PropF.forAllF(gen) { s =>
+    val gen = arbitrary[String].retryUntil(decodeBase64(_).isFailure)
+    forall(gen) { s =>
       checkError(
         ConfigValue.default(s).base64,
         ConfigError("Unable to base64 decode")
@@ -1165,7 +1186,7 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
     }
 
   test("ConfigValue.base64.error invalid utf-8") {
-    PropF.forAllNoShrinkF(invalidUtf8Base64Gen) { s =>
+    forall(invalidUtf8Base64Gen) { s =>
       check(
         ConfigValue.default(s).base64,
         failedWith[IO, String](
@@ -1176,7 +1197,7 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   }
 
   test("ConfigValue.base64.error invalid utf-8 with key") {
-    PropF.forAllNoShrinkF(invalidUtf8Base64Gen) { s =>
+    forall(invalidUtf8Base64Gen) { s =>
       check(
         ConfigValue.loaded(loadedKey, s).base64,
         failedWith[IO, String](

@@ -10,15 +10,15 @@ import cats.effect.IO
 import cats.syntax.all._
 import ciris._
 import eu.timepit.refined.types.numeric.PosInt
-import munit.CatsEffectSuite
+import weaver.SimpleIOSuite
 
-final class RefinedSpec extends CatsEffectSuite {
+object RefinedSuite extends SimpleIOSuite {
   test("refTypeConfigDecoder.success") {
     default("1")
       .as[PosInt]
       .attempt[IO]
       .map(_.map(_.value))
-      .assertEquals(Right(1))
+      .map(expect.same(Right(1), _))
   }
 
   test("refTypeConfigDecoder.error") {
@@ -26,7 +26,7 @@ final class RefinedSpec extends CatsEffectSuite {
       .as[PosInt]
       .attempt[IO]
       .map(_.leftMap(_.messages.exists(_.contains("Refined"))))
-      .assertEquals(Left(true))
+      .map(expect.same(Left(true), _))
   }
 
   test("refTypeConfigDecoder.error.reason") {
@@ -34,7 +34,7 @@ final class RefinedSpec extends CatsEffectSuite {
       .as[PosInt]
       .attempt[IO]
       .map(_.leftMap(_.messages.exists(_.contains("Predicate failed"))))
-      .assertEquals(Left(true))
+      .map(expect.same(Left(true), _))
   }
 
   test("refTypeConfigDecoder.error.reason.redacted") {
@@ -43,27 +43,30 @@ final class RefinedSpec extends CatsEffectSuite {
       .redacted
       .attempt[IO]
       .map(_.leftMap(_.messages.exists(_.contains("Predicate failed"))))
-      .assertEquals(Left(false))
+      .map(expect.same(Left(false), _))
   }
 
-  test("refTypeConfigDecoder.codec") {
+  pureTest("refTypeConfigDecoder.codec") {
     val codec = ConfigDecoder[String, PosInt].asInstanceOf[ConfigCodec[String, PosInt]]
     val posInt = PosInt.unsafeFrom(5)
-    assertEquals(codec.encode(posInt), "5")
-    assertEquals(codec.decode(None, codec.encode(posInt)), Right(posInt))
+    expect.eql("5", codec.encode(posInt)) and
+      expect.same(Right(posInt), codec.decode(None, codec.encode(posInt)))
   }
 
-  test("refTypeConfigDecoder.decoder") {
+  pureTest("refTypeConfigDecoder.decoder") {
     implicit val decoder: ConfigDecoder[String, Int] = ConfigDecoder[String].map(_.length)
     val refined = ConfigDecoder[String, PosInt]
-    assertEquals(refined.decode(None, "abc"), Right(PosInt.unsafeFrom(3)))
-    assert(!refined.isInstanceOf[ConfigCodec[_, _]])
+    expect.same(Right(PosInt.unsafeFrom(3)), refined.decode(None, "abc")) and
+      expect(!refined.isInstanceOf[ConfigCodec[_, _]])
   }
 
-  test("refTypeConfigDecoder.typeName") {
+  pureTest("refTypeConfigDecoder.typeName") {
     val fields = env("A").as[PosInt].fields
     val typeNames = fields.toList.map(_.typeName)
-    assert(typeNames.forall(_.exists(_.startsWith("eu.timepit.refined.api.Refined"))), typeNames)
-    assert(fields.renderMarkdown.contains("| `Refined[Int,"), fields.renderMarkdown)
+    expect(
+      typeNames.forall(_.exists(_.startsWith("eu.timepit.refined.api.Refined"))),
+      typeNames.toString
+    ) and
+      expect(fields.renderMarkdown.contains("| `Refined[Int,"), fields.renderMarkdown)
   }
 }

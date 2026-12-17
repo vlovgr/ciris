@@ -7,16 +7,16 @@
 package ciris.circe
 
 import cats.effect.IO
-import cats.syntax.all._
 import ciris._
 import io.circe.Json
 import io.circe.syntax._
-import munit.{CatsEffectSuite, ScalaCheckEffectSuite}
 import org.scalacheck.Arbitrary.arbitrary
 import org.scalacheck.Gen
-import org.scalacheck.Prop.forAll
+import weaver.Expectations
+import weaver.SimpleIOSuite
+import weaver.scalacheck.Checkers
 
-final class CirceSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
+object CirceSuite extends SimpleIOSuite with Checkers {
   val jsonGen: Gen[Json] = {
     val leaf =
       Gen.oneOf(
@@ -34,32 +34,31 @@ final class CirceSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
     )
   }
 
-  property("jsonConfigDecoder.roundTrip") {
+  test("jsonConfigDecoder.roundTrip") {
     val codec = jsonConfigDecoder.asInstanceOf[ConfigCodec[String, Json]]
-    forAll(jsonGen) { json =>
-      assertEquals(codec.decode(None, codec.encode(json)), Right(json))
+    forall(jsonGen) { json =>
+      expect.same(Right(json), codec.decode(None, codec.encode(json)))
     }
   }
 
-  test("jsonConfigDecoder.default") {
+  pureTest("jsonConfigDecoder.default") {
     val json = Json.obj("port" -> 9000.asJson, "hosts" -> List("a", "b").asJson)
     val value = env("API").as[Json].default(json)
-    assertEquals(
-      value.fields.toList.map(_.defaultValue),
-      List(Some("""{"port":9000,"hosts":["a","b"]}"""))
+    expect.eql(
+      List(Some("""{"port":9000,"hosts":["a","b"]}""")),
+      value.fields.toList.map(_.defaultValue)
     )
   }
 
-  test("circeConfigCodec") {
+  pureTest("circeConfigCodec") {
     val codec = circeConfigCodec[List[Int]]("List[Int]")
-    assertEquals(codec.encode(List(80, 443)), "[80,443]")
-    assertEquals(codec.decode(None, codec.encode(List(80, 443))), Right(List(80, 443)))
-    assertEquals(codec.typeName, Some("List[Int]"))
+    expect.eql("[80,443]", codec.encode(List(80, 443))) and
+      expect.same(Right(List(80, 443)), codec.decode(None, codec.encode(List(80, 443)))) and
+      expect.eql(Some("List[Int]"), codec.typeName)
   }
 
   test("circeConfigDecoder.success") {
-    default("123").as[Int](circeConfigDecoder("Int")).load[IO].assertEquals(123)
-
+    default("123").as[Int](circeConfigDecoder("Int")).load[IO].map(expect.eql(123, _))
   }
 
   test("circeConfigDecoder.invalid") {
@@ -90,17 +89,16 @@ final class CirceSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
     )
   }
 
-  test("circeConfigDecoder.typeName") {
+  pureTest("circeConfigDecoder.typeName") {
     val fields = env("A").as[Int](circeConfigDecoder("Int")).fields
-    assertEquals(fields.toList.map(_.typeName), List(Some("Int")))
+    expect.eql(List(Some("Int")), fields.toList.map(_.typeName))
   }
 
   test("jsonConfigDecoder.success") {
     default("123")
       .as[Json]
       .load[IO]
-      .map(_.asNumber.flatMap(_.toInt).contains(123))
-      .assert
+      .map(json => expect(json.asNumber.flatMap(_.toInt).contains(123)))
   }
 
   test("jsonConfigDecoder.invalid") {
@@ -131,48 +129,37 @@ final class CirceSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
     )
   }
 
-  test("jsonConfigDecoder.typeName") {
-    assertEquals(env("A").as[Json].fields.toList.map(_.typeName), List(Some("Json")))
+  pureTest("jsonConfigDecoder.typeName") {
+    expect.eql(List(Some("Json")), env("A").as[Json].fields.toList.map(_.typeName))
   }
 
   test("secretDecoder") {
     default("123")
       .as[Secret[Json]]
       .load[IO]
-      .map(_.value.asNumber.flatMap(_.toInt).contains(123))
-      .assert
+      .map(secret => expect(secret.value.asNumber.flatMap(_.toInt).contains(123)))
   }
 
-  test("secretEncoder") {
-    assert(Secret(123).asJson.asNumber.flatMap(_.toInt).contains(123))
+  pureTest("secretEncoder") {
+    expect(Secret(123).asJson.asNumber.flatMap(_.toInt).contains(123))
   }
 
-  def checkError[A](value: ConfigValue[IO, A], message: String): IO[Unit] =
+  def checkError[A](value: ConfigValue[IO, A], message: String): IO[Expectations] =
     value
       .attempt[IO]
-      .flatMap {
+      .map {
         case Left(error) =>
-          val exists =
-            error.messages.exists(_.contains(message))
-
-          val printHelpText =
-            IO.println(
-              s"""
-              |Assertion could not find an error message containing:
-              |
-              |  $message
-              |
-              |The available error messages were:
-              |
-              |${error.messages.map("  " ++ _).toList.mkString("\n")}
-             """.stripMargin.trim
-            ).unlessA(exists)
-
-          val assertion =
-            IO(assert(exists))
-
-          printHelpText >> assertion
+          expect(
+            error.messages.exists(_.contains(message)),
+            s"""|Assertion could not find an error message containing:
+                |
+                |  $message
+                |
+                |The available error messages were:
+                |
+                |${error.messages.map("  " ++ _).toList.mkString("\n")}""".stripMargin
+          )
         case Right(a) =>
-          IO(fail(s"expected error, got $a"))
+          failure(s"expected error, got $a")
       }
 }
