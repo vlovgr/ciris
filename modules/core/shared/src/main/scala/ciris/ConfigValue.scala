@@ -6,10 +6,12 @@
 
 package ciris
 
+import cats.Applicative
 import cats.Apply
 import cats.FlatMap
 import cats.Monad
 import cats.NonEmptyParallel
+import cats.Parallel
 import cats.Show
 import cats.arrow.FunctionK
 import cats.effect.kernel.Async
@@ -889,10 +891,24 @@ object ConfigValue extends ConfigValueTupleSyntax {
     }
 
   /**
+    * Returns the same instance as `configValueParApplicative`.
+    *
     * @group Instances
     */
-  implicit final def configValueParApply[F[_]]: Apply[Par[F, *]] =
-    new Apply[Par[F, *]] {
+  final def configValueParApply[F[_]]: Apply[Par[F, *]] =
+    configValueParApplicative
+
+  /**
+    * Returns an `Applicative` which accumulates errors,
+    * where `pure` is `default`.
+    *
+    * @group Instances
+    */
+  implicit final def configValueParApplicative[F[_]]: Applicative[Par[F, *]] =
+    new Applicative[Par[F, *]] {
+      override final def pure[A](a: A): Par[F, A] =
+        Par[F, A](ConfigValue.pure(a))
+
       override final def ap[A, B](pab: Par[F, A => B])(pa: Par[F, A]): Par[F, B] =
         Par {
           new ConfigValue[F, B] {
@@ -900,12 +916,12 @@ object ConfigValue extends ConfigValueTupleSyntax {
               implicit G: Async[G]
             ): Resource[G, ConfigEntry[B]] =
               (pab.unwrap.to[G], pa.unwrap.to[G]).parMapN {
-                case (Default(_, ab), Default(_, a)) =>
-                  ConfigEntry.default(ab.apply(a))
+                case (Default(e1, ab), Default(e2, a)) =>
+                  Default(e1.and(e2), ab.apply(a))
                 case (Default(_, _), failed @ Failed(_)) =>
                   failed
-                case (Default(_, ab), Loaded(_, _, a)) =>
-                  ConfigEntry.loaded(None, ab.apply(a))
+                case (Default(_, ab), Loaded(e2, key, a)) =>
+                  Loaded(e2, key, ab.apply(a))
 
                 case (failed @ Failed(_), Default(_, _)) =>
                   failed
@@ -914,8 +930,10 @@ object ConfigValue extends ConfigValueTupleSyntax {
                 case (Failed(e1), Loaded(_, _, _)) =>
                   ConfigEntry.failed(ConfigError.Loaded.and(e1))
 
-                case (Loaded(_, _, ab), Default(_, a)) =>
-                  ConfigEntry.loaded(None, ab(a))
+                case (Loaded(e1, key, ab), Default(ConfigError.Empty, a)) =>
+                  Loaded(e1, key, ab(a))
+                case (Loaded(e1, _, ab), Default(_, a)) =>
+                  Loaded(e1, None, ab(a))
                 case (Loaded(_, _, _), Failed(e2)) =>
                   ConfigEntry.failed(ConfigError.Loaded.and(e2))
                 case (Loaded(_, _, ab), Loaded(_, _, a)) =>
@@ -943,17 +961,27 @@ object ConfigValue extends ConfigValueTupleSyntax {
     }
 
   /**
+    * Returns the same instance as `configValueParallel`.
+    *
     * @group Instances
     */
-  implicit final def configValueNonEmptyParallel[G[_]]
-    : NonEmptyParallel.Aux[ConfigValue[G, *], Par[G, *]] =
-    new NonEmptyParallel[ConfigValue[G, *]] {
+  final def configValueNonEmptyParallel[G[_]]: NonEmptyParallel.Aux[ConfigValue[G, *], Par[G, *]] =
+    configValueParallel
+
+  /**
+    * Returns a `Parallel` where functions like `parMapN`
+    * and `parTraverse` accumulate errors.
+    *
+    * @group Instances
+    */
+  implicit final def configValueParallel[G[_]]: Parallel.Aux[ConfigValue[G, *], Par[G, *]] =
+    new Parallel[ConfigValue[G, *]] {
       override final type F[A] = Par[G, A]
 
-      override final val apply: Apply[Par[G, *]] =
-        configValueParApply
+      override final val applicative: Applicative[Par[G, *]] =
+        configValueParApplicative
 
-      override final val flatMap: FlatMap[ConfigValue[G, *]] =
+      override final val monad: Monad[ConfigValue[G, *]] =
         configValueMonad
 
       override final val parallel: FunctionK[ConfigValue[G, *], Par[G, *]] =

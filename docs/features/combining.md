@@ -25,6 +25,12 @@ val apiConfig: ConfigValue[Effect, ApiConfig] =
   (port, timeout).parMapN(ApiConfig.apply)
 ```
 
+There is also a `Parallel` instance, so we can use functions like `parTraverse` to load values in parallel and accumulate errors.
+
+```scala mdoc:silent
+List("API_PORT", "ADMIN_PORT").parTraverse(name => env(name).as[Int])
+```
+
 ## Sequential Loading
 
 We can also use `flatMap`, or for-comprehensions, to load values without error accumulation.

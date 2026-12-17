@@ -57,8 +57,8 @@ object Boilerplate {
         |  def parImapN[Z](f: $tuple => Z)(g: Z => $tuple): ConfigValue[F, Z] =
         |    Semigroupal
         |      .imap$arity($pars)(f)(g)(
-        |        ConfigValue.configValueParApply,
-        |        ConfigValue.configValueParApply
+        |        ConfigValue.configValueParApplicative,
+        |        ConfigValue.configValueParApplicative
         |      )
         |      .unwrap
         |}
