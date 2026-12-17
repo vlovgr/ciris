@@ -16,7 +16,7 @@ If you are using Scala.js or Scala Native, make sure to replace `%%` with `%%%` 
 
 ```scala mdoc
 import ciris.env
-import ciris.refined._
+import ciris.refined.*
 import eu.timepit.refined.types.numeric.PosInt
 
 env("POS_INT").as[PosInt]

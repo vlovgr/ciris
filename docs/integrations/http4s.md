@@ -16,7 +16,7 @@ If you are using Scala.js or Scala Native, make sure to replace `%%` with `%%%` 
 
 ```scala mdoc
 import ciris.env
-import ciris.http4s._
+import ciris.http4s.*
 import com.comcast.ip4s.Host
 import com.comcast.ip4s.Port
 import org.http4s.headers.Origin

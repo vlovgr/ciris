@@ -1,0 +1,39 @@
+# Branching
+
+Using `flatMap`, we can load different configurations depending on a value, but the configurations are then only known after loading the value. Using `cases`, `ifS`, and `select`, the configurations are instead known without loading, for example for [documentation](documentation.md).
+
+For a brief introduction to branching, see the [introduction](../introduction.md#branching-on-values).
+
+## Cases
+
+Using `cases`, we list the possible values, and the configuration to use for each value.
+
+```scala mdoc:silent
+import ciris.*
+
+enum Environment {
+  case Local, Production
+}
+
+given ConfigDecoder[String, Environment] =
+  ConfigDecoder[String].collect("Environment") {
+    case "local"      => Environment.Local
+    case "production" => Environment.Production
+  }
+
+val apiPort: ConfigValue[Effect, Int] =
+  env("APP_ENV").as[Environment].cases(Environment.values) {
+    case Environment.Local      => default(9000)
+    case Environment.Production => env("API_PORT").as[Int]
+  }
+```
+
+Like `flatMap`, `cases` loads values sequentially, without error accumulation. Values which are not listed are still loaded, but are left out of the description.
+
+## Conditions
+
+For `Boolean` values, we can use `ifS`. For `Either` values, `select` only loads a function for `Left` values.
+
+```scala mdoc:silent
+env("USE_TLS").as[Boolean].ifS(env("TLS_PORT").as[Int], default(8080))
+```

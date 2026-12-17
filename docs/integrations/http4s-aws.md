@@ -14,12 +14,12 @@ If you are using Scala.js or Scala Native, make sure to replace `%%` with `%%%` 
 
 ## Usage
 
-Following is an example of how parameter values can be retrieved. Note parameter values are wrapped in [Secret](../configurations.md#secrets) by default since they are usually sensitive.
+Following is an example of how parameter values can be retrieved. Note parameter values are wrapped in @:api(ciris.Secret) by default since they are usually sensitive.
 
 ```scala mdoc
 import cats.effect.IO
 import cats.effect.IOApp
-import ciris._
+import ciris.*
 import ciris.http4s.aws.AwsSsmParameters
 import com.magine.aws.Region
 import com.magine.http4s.aws.CredentialsProvider
