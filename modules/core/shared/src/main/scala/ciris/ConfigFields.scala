@@ -332,28 +332,46 @@ private[ciris] object ConfigFields {
   }
 
   private def valueCondition(keys: List[ConfigKey], values: List[String]): ConfigCondition =
-    ConfigConditionImpl(keys, values, s"${subject(keys)} is ${values.mkString(" or ")}")
-
-  private def missingCondition(keys: List[ConfigKey]): ConfigCondition = {
-    val verb = if (keys.lengthCompare(1) == 0) "is" else "are"
-    ConfigConditionImpl(keys, Nil, s"${describe(keys)} $verb missing")
-  }
-
-  private def selectedCondition(keys: List[ConfigKey]): ConfigCondition =
-    ConfigConditionImpl(keys, Nil, s"selected by ${subject(keys)}")
-
-  private def subject(keys: List[ConfigKey]): String =
-    keys match {
-      case Nil      => "the value"
-      case _ :: Nil => describe(keys)
-      case keys     => s"the value of ${describe(keys)}"
+    condition(keys, values) { format =>
+      s"${subject(keys, format)} is ${values.map(format.value).mkString(" or ")}"
     }
 
-  private def describe(keys: List[ConfigKey]): String =
-    keys.map(key => uncapitalize(key.description)) match {
+  private def missingCondition(keys: List[ConfigKey]): ConfigCondition =
+    condition(keys, Nil)(missing(keys, _))
+
+  private def selectedCondition(keys: List[ConfigKey]): ConfigCondition =
+    condition(keys, Nil)(format => s"selected by ${subject(keys, format)}")
+
+  private def condition(keys: List[ConfigKey], values: List[String])(
+    describe: Format => String
+  ): ConfigCondition =
+    ConfigConditionImpl(keys, values, describe(plain), describe(markdown))
+
+  private def missing(keys: List[ConfigKey], format: Format): String = {
+    val verb = if (keys.lengthCompare(1) == 0) "is" else "are"
+    s"${describe(keys, format)} $verb missing"
+  }
+
+  private def subject(keys: List[ConfigKey], format: Format): String =
+    keys match {
+      case Nil      => "the value"
+      case _ :: Nil => describe(keys, format)
+      case keys     => s"the value of ${describe(keys, format)}"
+    }
+
+  private def describe(keys: List[ConfigKey], format: Format): String =
+    keys.map(key => uncapitalize(format.key(key))) match {
       case init :+ last if init.nonEmpty => s"${init.mkString(", ")} and $last"
       case descriptions                  => descriptions.mkString
     }
+
+  private final case class Format(key: ConfigKey => String, value: String => String)
+
+  private val plain: Format =
+    Format(_.description, identity)
+
+  private val markdown: Format =
+    Format(markdownKey, code)
 
   private def render(value: Any): String =
     value match {
@@ -378,7 +396,7 @@ private[ciris] object ConfigFields {
         case ((sections, footnote), (conditions, fields)) =>
           val heading =
             if (conditions.isEmpty) Nil
-            else List(s"**When ${conditions.map(_.description).mkString(" and ")}**")
+            else List(s"**When ${conditions.map(_.markdown).mkString(" and ")}**")
           val (table, footnotes) = renderTable(fields, footnote)
           (sections ++ heading ++ (table :: footnotes), footnote + footnotes.length)
       }
@@ -395,7 +413,7 @@ private[ciris] object ConfigFields {
 
     val columns =
       List(
-        "Key" -> fields.map(field => escape(keysCell(field.keys))),
+        "Key" -> fields.map(field => keysCell(field.keys)),
         "Type" -> fields.map(field => field.typeName.fold("")(typeCell)),
         "Default" -> fields.map { field =>
           val footnote = if (split(field)) footnotes.get(field.defaultKeys) else None
@@ -403,7 +421,10 @@ private[ciris] object ConfigFields {
         },
         "Required" -> fields.map(field => if (field.optional) "" else "Yes"),
         "Secret" -> fields.map(field => if (field.secret) "Yes" else "")
-      ).filter { case (header, cells) => header == "Key" || cells.exists(_.nonEmpty) }
+      ).collect {
+        case (name, cells) if name == "Key" || cells.exists(_.nonEmpty) =>
+          (name, cells.map(escapeCell))
+      }
 
     val widths = columns.map { case (header, cells) => (header :: cells).map(_.length).max }
 
@@ -420,17 +441,25 @@ private[ciris] object ConfigFields {
 
     val notes =
       splits.zipWithIndex.map { case (keys, index) =>
-        s"${superscript(first + index)} Only when ${describe(keys)} are missing."
+        s"${superscript(first + index)} Only when ${missing(keys, markdown)}."
       }
 
     (table, notes)
   }
 
   private def keysCell(keys: List[ConfigKey]): String =
-    keys.map(_.description) match {
+    keys.map(markdownKey) match {
       case first :: rest =>
         (first.capitalize :: rest.map(uncapitalize)).mkString(" or ")
       case Nil => ""
+    }
+
+  private def markdownKey(key: ConfigKey): String =
+    key match {
+      case key: ConfigKey.Named =>
+        escapeText(key.prefix) + code(key.name) + escapeText(key.suffix)
+      case key =>
+        escapeText(key.description)
     }
 
   private def typeCell(typeName: String): String =
@@ -442,10 +471,16 @@ private[ciris] object ConfigFields {
       case text => text
     }
 
-    escape(if (text.contains("`")) s"`` $text ``" else s"`$text`")
+    if (text.contains("`")) s"`` $text ``" else s"`$text`"
   }
 
-  private def escape(cell: String): String =
+  private val special: String =
+    "\\`*_[]"
+
+  private def escapeText(text: String): String =
+    text.map(char => if (special.contains(char)) s"\\$char" else char.toString).mkString
+
+  private def escapeCell(cell: String): String =
     cell.replace("|", "\\|")
 
   private val qualifiers: Pattern =

@@ -17,5 +17,5 @@ private[ciris] trait ConfigKeyRuntimePlatform {
     * @group Create
     */
   final def file(path: Path, charset: Charset): ConfigKey =
-    ConfigKey(s"file at $path with charset $charset")
+    ConfigKey.named("file at", path.toString, s"with charset $charset")
 }

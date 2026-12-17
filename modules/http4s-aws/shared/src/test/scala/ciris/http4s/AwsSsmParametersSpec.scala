@@ -110,6 +110,12 @@ final class AwsSsmParametersSpec extends CatsEffectSuite {
       assertEquals(fields.map(_.keys), List(List(ConfigKey("parameter name from AWS SSM"))))
       assertEquals(fields.map(_.secret), List(true))
       assertEquals(fields.map(_.typeName), List(Some("String")))
+      assertEquals(
+        parameters("name").fields.renderMarkdown,
+        """|| Key                           | Type     | Required | Secret |
+           || ----------------------------- | -------- | -------- | ------ |
+           || Parameter `name` from AWS SSM | `String` | Yes      | Yes    |""".stripMargin
+      )
     }
   }
 
