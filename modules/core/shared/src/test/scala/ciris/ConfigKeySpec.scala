@@ -24,6 +24,21 @@ final class ConfigKeySpec extends DisciplineSuite with Generators {
     }
   }
 
+  property("ConfigKey.Env") {
+    forAll { (name: String) =>
+      ConfigKey.env(name) match {
+        case ConfigKey.Env(`name`) => true
+        case _                     => false
+      }
+    }
+  }
+
+  test("ConfigKey.Env.other") {
+    assertEquals(ConfigKey.Env.unapply(ConfigKey.prop("A")), None)
+    assertEquals(ConfigKey.Env.unapply(ConfigKey.named("environment variable", "A")), None)
+    assertEquals(ConfigKey.Env.unapply(ConfigKey("environment variable A")), None)
+  }
+
   checkAll("ConfigKey", EqTests[ConfigKey].eqv)
 
   property("ConfigKey.equals.key") {
@@ -70,6 +85,21 @@ final class ConfigKeySpec extends DisciplineSuite with Generators {
       val description = ConfigKey.prop(name).description
       description === s"system property $name"
     }
+  }
+
+  property("ConfigKey.Prop") {
+    forAll { (name: String) =>
+      ConfigKey.prop(name) match {
+        case ConfigKey.Prop(`name`) => true
+        case _                      => false
+      }
+    }
+  }
+
+  test("ConfigKey.Prop.other") {
+    assertEquals(ConfigKey.Prop.unapply(ConfigKey.env("a")), None)
+    assertEquals(ConfigKey.Prop.unapply(ConfigKey.named("system property", "a")), None)
+    assertEquals(ConfigKey.Prop.unapply(ConfigKey("system property a")), None)
   }
 
   property("ConfigKey.show") {

@@ -76,7 +76,7 @@ object ConfigKey extends ConfigKeyRuntimePlatform {
     * @group Create
     */
   final def env(name: String): ConfigKey =
-    named("environment variable", name)
+    new EnvKey(name)
 
   /**
     * Returns a new [[ConfigKey]] described by a
@@ -114,7 +114,7 @@ object ConfigKey extends ConfigKeyRuntimePlatform {
     * @group Create
     */
   final def prop(name: String): ConfigKey =
-    named("system property", name)
+    new PropKey(name)
 
   /**
     * Returns the description for the specified [[ConfigKey]].
@@ -146,9 +146,39 @@ object ConfigKey extends ConfigKeyRuntimePlatform {
   implicit final val configKeyShow: Show[ConfigKey] =
     Show.fromToString
 
-  private[ciris] final class Named(val prefix: String, val name: String, val suffix: String)
+  /**
+    * Extracts the name of keys created using `env`.
+    *
+    * @group Create
+    */
+  object Env {
+    final def unapply(key: ConfigKey): Option[String] =
+      key match {
+        case key: EnvKey => Some(key.name)
+        case _           => None
+      }
+  }
+
+  /**
+    * Extracts the name of keys created using `prop`.
+    *
+    * @group Create
+    */
+  object Prop {
+    final def unapply(key: ConfigKey): Option[String] =
+      key match {
+        case key: PropKey => Some(key.name)
+        case _            => None
+      }
+  }
+
+  private[ciris] sealed class Named(val prefix: String, val name: String, val suffix: String)
       extends ConfigKey {
     override final def description: String =
       s"$prefix$name$suffix"
   }
+
+  private final class EnvKey(variable: String) extends Named("environment variable ", variable, "")
+
+  private final class PropKey(property: String) extends Named("system property ", property, "")
 }

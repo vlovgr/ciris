@@ -1,6 +1,6 @@
 # Documentation
 
-Using `fields`, we get the @:api(ciris.ConfigFields) of a configuration, without loading it. With `renderMarkdown`, the fields are rendered as markdown tables.
+Using `fields`, we get the @:api(ciris.ConfigFields) of a configuration, without loading it. With `renderMarkdown`, the fields are rendered as markdown tables, and they can also be rendered as [configuration files](#configuration-files).
 
 For a brief introduction to describing configurations, see the [introduction](../introduction.md#describing-the-configuration).
 
@@ -74,6 +74,32 @@ println(database.fields.renderMarkdown)
 ```
 
 Descriptions are rendered as markdown, so they can contain code and links.
+
+## Configuration Files
+
+Using `renderEnvFile`, we render the environment variables as a `.env` file, with defaults as values. Following is the configuration from [rendering markdown](#rendering-markdown) as a `.env` file.
+
+```scala mdoc:silent
+described.fields.renderEnvFile
+```
+
+````scala mdoc:passthrough
+println(s"```\n${described.fields.renderEnvFile}\n```")
+````
+
+Keys without a default which can be written, like required values and secrets, are commented out, so they can be filled in. Keys are also commented out when writing the default could change the configuration, for example when a key is read by more than one field. Descriptions and conditions are written as comments.
+
+Using `renderConfigMap`, we instead render the environment variables as a Kubernetes `ConfigMap`.
+
+````scala mdoc:passthrough
+println(s"```yaml\n${described.fields.renderConfigMap("api")}\n```")
+````
+
+Using `renderProperties`, we render the system properties as a properties file.
+
+````scala mdoc:passthrough
+println(s"```\n${described.fields.renderProperties}\n```")
+````
 
 ## Completeness
 
