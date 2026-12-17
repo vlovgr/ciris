@@ -55,6 +55,11 @@ private[ciris] object ConfigNode {
   final case class Secret(node: ConfigNode) extends ConfigNode
 
   /**
+    * Value with the specified description for fields without a description.
+    */
+  final case class Described(description: String, node: ConfigNode) extends ConfigNode
+
+  /**
     * Value transformed using a function without an inverse.
     */
   final case class Mapped(node: ConfigNode) extends ConfigNode

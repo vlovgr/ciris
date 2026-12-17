@@ -403,6 +403,19 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
     }
   }
 
+  test("ConfigValue.describe") {
+    PropF.forAllF { (value: ConfigValue[IO, String], description: String) =>
+      val described = value.describe(description).to[IO].attempt
+      val original = value.to[IO].attempt
+
+      (described, original).tupled.use {
+        case (Left(_), Left(_))   => IO.pure(true)
+        case (Right(a), Right(b)) => IO.pure(a === b)
+        case (_, _)               => IO.pure(false)
+      }.assert
+    }
+  }
+
   test("ConfigValue.eval.default") {
     check(
       ConfigValue.eval(IO(default)),

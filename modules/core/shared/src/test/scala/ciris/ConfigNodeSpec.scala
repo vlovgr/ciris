@@ -138,6 +138,11 @@ final class ConfigNodeSpec extends FunSuite {
     assertEquals(loaded.default("default").node, Default("default", Key(key, None)))
   }
 
+  test("ConfigValue#describe") {
+    val expected = ConfigNode.Described("description", Key(key, None))
+    assertEquals(loaded.describe("description").node, expected)
+  }
+
   test("ConfigValue#evalFlatMap") {
     val value = loaded.evalFlatMap(_ => IO.pure(loaded2.covary[IO]))
     assertEquals(value.node, Dynamic(Mapped(Key(key, None))))

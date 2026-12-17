@@ -234,6 +234,13 @@ sealed abstract class ConfigValue[+F[_], A] {
     }
 
   /**
+    * Returns a new [[ConfigValue]] with the specified
+    * description for fields without a description.
+    */
+  final def describe(description: String): ConfigValue[F, A] =
+    ConfigValue.withNode(ConfigNode.Described(description, self.node))(self)
+
+  /**
     * Alias for `evalMap(f).flatten`.
     */
   final def evalFlatMap[G[x] >: F[x], B](f: A => G[ConfigValue[G, B]]): ConfigValue[G, B] =
