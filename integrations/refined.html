@@ -176,8 +176,16 @@
 
   <ul class="nav-list">
     <li class="level1 nav-leaf"><a href="../overview.html">Overview</a></li>
-    <li class="level1 nav-leaf"><a href="../quick-example.html">Quick Example</a></li>
-    <li class="level1 nav-leaf"><a href="../configurations.html">Configurations</a></li>
+    <li class="level1 nav-leaf"><a href="../introduction.html">Introduction</a></li>
+    <li class="level1 nav-header">features</li>
+    <li class="level2 nav-leaf"><a href="../features/sources.html">Sources</a></li>
+    <li class="level2 nav-leaf"><a href="../features/decoding.html">Decoders</a></li>
+    <li class="level2 nav-leaf"><a href="../features/defaults.html">Defaults</a></li>
+    <li class="level2 nav-leaf"><a href="../features/secrets.html">Secrets</a></li>
+    <li class="level2 nav-leaf"><a href="../features/combining.html">Combining</a></li>
+    <li class="level2 nav-leaf"><a href="../features/branching.html">Branching</a></li>
+    <li class="level2 nav-leaf"><a href="../features/loading.html">Loading</a></li>
+    <li class="level2 nav-leaf"><a href="../features/documentation.html">Documentation</a></li>
     <li class="level1 nav-header">integrations</li>
     <li class="level2 nav-leaf"><a href="circe.html">circe</a></li>
     <li class="level2 nav-leaf"><a href="circe-yaml.html">circe-yaml</a></li>
@@ -217,11 +225,11 @@
         
         <h2 id="usage" class="section"><a class="anchor-link left" href="#usage"><i class="icofont-laika link">&#xef71;</i></a>Usage</h2>
         <pre class="keep-together pdf epub"><code class="nohighlight"><span class="keyword">import</span><span> </span><span class="identifier">ciris</span><span>.</span><span class="identifier">env</span><span>
-</span><span class="keyword">import</span><span> </span><span class="identifier">ciris</span><span>.</span><span class="identifier">refined</span><span>.</span><span class="identifier">_</span><span>
+</span><span class="keyword">import</span><span> </span><span class="identifier">ciris</span><span>.</span><span class="identifier">refined</span><span>.*
 </span><span class="keyword">import</span><span> </span><span class="identifier">eu</span><span>.</span><span class="identifier">timepit</span><span>.</span><span class="identifier">refined</span><span>.</span><span class="identifier">types</span><span>.</span><span class="identifier">numeric</span><span>.</span><span class="type-name">PosInt</span><span>
 
 </span><span class="identifier">env</span><span>(</span><span class="string-literal">&quot;POS_INT&quot;</span><span>).</span><span class="identifier">as</span><span>[</span><span class="type-name">PosInt</span><span>]
-</span><span class="comment">// res0: ConfigValue[Effect, PosInt] = ConfigValue$779160651</span></code></pre>
+</span><span class="comment">// res0: ConfigValue[Effect, PosInt] = ConfigValue$1195258410</span></code></pre>
 
         
 

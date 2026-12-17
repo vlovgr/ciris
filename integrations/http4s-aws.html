@@ -176,8 +176,16 @@
 
   <ul class="nav-list">
     <li class="level1 nav-leaf"><a href="../overview.html">Overview</a></li>
-    <li class="level1 nav-leaf"><a href="../quick-example.html">Quick Example</a></li>
-    <li class="level1 nav-leaf"><a href="../configurations.html">Configurations</a></li>
+    <li class="level1 nav-leaf"><a href="../introduction.html">Introduction</a></li>
+    <li class="level1 nav-header">features</li>
+    <li class="level2 nav-leaf"><a href="../features/sources.html">Sources</a></li>
+    <li class="level2 nav-leaf"><a href="../features/decoding.html">Decoders</a></li>
+    <li class="level2 nav-leaf"><a href="../features/defaults.html">Defaults</a></li>
+    <li class="level2 nav-leaf"><a href="../features/secrets.html">Secrets</a></li>
+    <li class="level2 nav-leaf"><a href="../features/combining.html">Combining</a></li>
+    <li class="level2 nav-leaf"><a href="../features/branching.html">Branching</a></li>
+    <li class="level2 nav-leaf"><a href="../features/loading.html">Loading</a></li>
+    <li class="level2 nav-leaf"><a href="../features/documentation.html">Documentation</a></li>
     <li class="level1 nav-header">integrations</li>
     <li class="level2 nav-leaf"><a href="circe.html">circe</a></li>
     <li class="level2 nav-leaf"><a href="circe-yaml.html">circe-yaml</a></li>
@@ -216,10 +224,10 @@
         <p>If you are using Scala.js or Scala Native, make sure to replace <code>%%</code> with <code>%%%</code> above.</p>
         
         <h2 id="usage" class="section"><a class="anchor-link left" href="#usage"><i class="icofont-laika link">&#xef71;</i></a>Usage</h2>
-        <p>Following is an example of how parameter values can be retrieved. Note parameter values are wrapped in <a href="../configurations.html#secrets">Secret</a> by default since they are usually sensitive.</p>
+        <p>Following is an example of how parameter values can be retrieved. Note parameter values are wrapped in <a class="api" href="../api/ciris/Secret.html">Secret</a> by default since they are usually sensitive.</p>
         <pre><code class="nohighlight"><span class="keyword">import</span><span> </span><span class="identifier">cats</span><span>.</span><span class="identifier">effect</span><span>.</span><span class="type-name">IO</span><span>
 </span><span class="keyword">import</span><span> </span><span class="identifier">cats</span><span>.</span><span class="identifier">effect</span><span>.</span><span class="type-name">IOApp</span><span>
-</span><span class="keyword">import</span><span> </span><span class="identifier">ciris</span><span>.</span><span class="identifier">_</span><span>
+</span><span class="keyword">import</span><span> </span><span class="identifier">ciris</span><span>.*
 </span><span class="keyword">import</span><span> </span><span class="identifier">ciris</span><span>.</span><span class="identifier">http4s</span><span>.</span><span class="identifier">aws</span><span>.</span><span class="type-name">AwsSsmParameters</span><span>
 </span><span class="keyword">import</span><span> </span><span class="identifier">com</span><span>.</span><span class="identifier">magine</span><span>.</span><span class="identifier">aws</span><span>.</span><span class="type-name">Region</span><span>
 </span><span class="keyword">import</span><span> </span><span class="identifier">com</span><span>.</span><span class="identifier">magine</span><span>.</span><span class="identifier">http4s</span><span>.</span><span class="identifier">aws</span><span>.</span><span class="type-name">CredentialsProvider</span><span>
