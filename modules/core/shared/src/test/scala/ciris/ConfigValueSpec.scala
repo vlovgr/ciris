@@ -725,6 +725,13 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
     }
   }
 
+  sequential.foreach { case (name, first, second, expected) =>
+    test(s"ConfigValue.whenS.$name") {
+      check(first.map(_ => true).whenS(second), expected.map(_.some)) >>
+        check(first.map(_ => false).whenS(unexpected[String]), first.map(_ => none[String]))
+    }
+  }
+
   test("ConfigValue.load.default") {
     checkLoad(default, defaultValue)
   }

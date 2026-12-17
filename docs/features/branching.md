@@ -1,6 +1,6 @@
 # Branching
 
-Using `flatMap`, we can load different configurations depending on a value, but the configurations are then only known after loading the value. Using `cases`, `ifS`, and `select`, the configurations are instead known without loading, for example for [documentation](documentation.md).
+Using `flatMap`, we can load different configurations depending on a value, but the configurations are then only known after loading the value. Using `cases`, `ifS`, `whenS`, and `select`, the configurations are instead known without loading, for example for [documentation](documentation.md).
 
 For a brief introduction to branching, see the [introduction](../introduction.md#branching-on-values).
 
@@ -41,4 +41,10 @@ For `Boolean` values, we can use `ifS`. For `Either` values, `select` only loads
 
 ```scala mdoc:silent
 env("USE_TLS").as[Boolean].ifS(env("TLS_PORT").as[Int], default(8080))
+```
+
+When only `true` values need a configuration, we can use `whenS`, which gives `None` for `false` values.
+
+```scala mdoc:silent
+env("USE_TLS").as[Boolean].whenS(env("TLS_PORT").as[Int])
 ```
