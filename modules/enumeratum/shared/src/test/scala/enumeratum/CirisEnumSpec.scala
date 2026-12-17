@@ -54,9 +54,9 @@ final class CirisEnumSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
     assertEquals(fields.toList.map(_.typeName), List(Some("enumeratum.CirisEnumSpec.Suit")))
     assertEquals(
       fields.renderMarkdown,
-      """|| Key                    | Type   | Required |
-         || ---------------------- | ------ | -------- |
-         || Environment variable A | `Suit` | Yes      |""".stripMargin
+      """|| Key                      | Type   | Required |
+         || ------------------------ | ------ | -------- |
+         || Environment variable `A` | `Suit` | Yes      |""".stripMargin
     )
   }
 }

@@ -26,6 +26,18 @@ sealed abstract class ConfigKey {
     * configuration values.
     */
   def description: String
+
+  override final def hashCode: Int =
+    description.hashCode
+
+  override final def equals(that: Any): Boolean =
+    that match {
+      case key: ConfigKey => ConfigKey.configKeyEq.eqv(this, key)
+      case _              => false
+    }
+
+  override final def toString: String =
+    s"ConfigKey($description)"
 }
 
 /**
@@ -47,18 +59,6 @@ object ConfigKey extends ConfigKeyRuntimePlatform {
     new ConfigKey {
       override final def description: String =
         _description
-
-      override final def hashCode: Int =
-        description.hashCode
-
-      override final def equals(that: Any): Boolean =
-        that match {
-          case key: ConfigKey => configKeyEq.eqv(this, key)
-          case _              => false
-        }
-
-      override final def toString: String =
-        s"ConfigKey($description)"
     }
   }
 
@@ -76,7 +76,29 @@ object ConfigKey extends ConfigKeyRuntimePlatform {
     * @group Create
     */
   final def env(name: String): ConfigKey =
-    ConfigKey(s"environment variable $name")
+    named("environment variable", name)
+
+  /**
+    * Returns a new [[ConfigKey]] described by a
+    * prefix and the name, separated by a space.
+    *
+    * @group Create
+    */
+  final def named(prefix: String, name: String): ConfigKey =
+    named(prefix, name, "")
+
+  /**
+    * Returns a new [[ConfigKey]] described by a prefix,
+    * the name and a suffix, each separated by a space.
+    *
+    * @group Create
+    */
+  final def named(prefix: String, name: String, suffix: String): ConfigKey =
+    new Named(
+      if (prefix.isEmpty) prefix else s"$prefix ",
+      name,
+      if (suffix.isEmpty) suffix else s" $suffix"
+    )
 
   /**
     * Returns a new [[ConfigKey]] for the specified system property.
@@ -92,7 +114,7 @@ object ConfigKey extends ConfigKeyRuntimePlatform {
     * @group Create
     */
   final def prop(name: String): ConfigKey =
-    ConfigKey(s"system property $name")
+    named("system property", name)
 
   /**
     * Returns the description for the specified [[ConfigKey]].
@@ -123,4 +145,10 @@ object ConfigKey extends ConfigKeyRuntimePlatform {
     */
   implicit final val configKeyShow: Show[ConfigKey] =
     Show.fromToString
+
+  private[ciris] final class Named(val prefix: String, val name: String, val suffix: String)
+      extends ConfigKey {
+    override final def description: String =
+      s"$prefix$name$suffix"
+  }
 }

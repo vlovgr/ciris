@@ -94,6 +94,12 @@ final class CirisRuntimePlatformSpec
     assertEquals(file(path).node, expected)
   }
 
+  test("file.path.markdown") {
+    val path = nonExistingFile
+    val markdown = file(path).fields.renderMarkdown
+    assert(markdown.contains(s"| File at `$path` with charset UTF-8 |"), markdown)
+  }
+
   test("file.path.directory") {
     val path = Files.createTempDirectory("test-")
     path.toFile.deleteOnExit()

@@ -25,13 +25,16 @@ sealed abstract class ConfigCondition {
     * Returns a description of the condition.
     */
   def description: String
+
+  private[ciris] def markdown: String
 }
 
 private[ciris] object ConfigCondition {
   final case class ConfigConditionImpl(
     keys: List[ConfigKey],
     values: List[String],
-    description: String
+    description: String,
+    markdown: String
   ) extends ConfigCondition {
     override final def toString: String =
       s"ConfigCondition($description)"

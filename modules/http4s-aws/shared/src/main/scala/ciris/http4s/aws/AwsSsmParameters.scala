@@ -164,7 +164,7 @@ object AwsSsmParameters {
     new AwsSsmParameters[F] {
       override def apply(name: String): ConfigValue[F, Secret[String]] = {
         val key =
-          ConfigKey(s"parameter $name from AWS SSM")
+          ConfigKey.named("parameter", name, "from AWS SSM")
 
         ConfigValue
           .source(key, "String") {
@@ -220,7 +220,7 @@ object AwsSsmParameters {
     new AwsSsmParameters[F] {
       override def apply(name: String): ConfigValue[F, Secret[String]] = {
         val key =
-          ConfigKey(s"parameter $name from AWS SSM")
+          ConfigKey.named("parameter", name, "from AWS SSM")
 
         ConfigValue
           .source(key, "String") {

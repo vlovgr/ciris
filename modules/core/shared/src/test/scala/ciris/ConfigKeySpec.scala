@@ -34,6 +34,15 @@ final class ConfigKeySpec extends DisciplineSuite with Generators {
     }
   }
 
+  property("ConfigKey.equals.named") {
+    forAll { (name: String) =>
+      val named = ConfigKey.prop(name)
+      val key = ConfigKey(named.description)
+      named == key && key == named && named.hashCode === key.hashCode &&
+      named.toString === key.toString
+    }
+  }
+
   property("ConfigKey.equals.non key") {
     forAll { (key: ConfigKey) =>
       (key: Any) != key.description
@@ -44,6 +53,16 @@ final class ConfigKeySpec extends DisciplineSuite with Generators {
     forAll { (key: ConfigKey) =>
       key.hashCode === key.description.hashCode
     }
+  }
+
+  test("ConfigKey.named") {
+    assertEquals(ConfigKey.named("hocon at path", "api.port").description, "hocon at path api.port")
+    assertEquals(
+      ConfigKey.named("file at", "/a", "with charset UTF-8").description,
+      "file at /a with charset UTF-8"
+    )
+    assertEquals(ConfigKey.named("", "a", "").description, "a")
+    assertEquals(ConfigKey.named("prefix", "a"), ConfigKey.named("prefix", "a", ""))
   }
 
   property("ConfigKey.prop") {
