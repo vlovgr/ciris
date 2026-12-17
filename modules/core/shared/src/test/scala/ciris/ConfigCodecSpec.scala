@@ -15,7 +15,7 @@ import org.scalacheck.Arbitrary.arbitrary
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 import org.scalacheck.Test
-import scala.concurrent.duration.{Duration, FiniteDuration}
+import scala.concurrent.duration.{Duration, FiniteDuration, NANOSECONDS}
 
 final class ConfigCodecSpec extends DisciplineSuite with Generators {
   implicit def configCodecEq[A, B](
@@ -40,6 +40,14 @@ final class ConfigCodecSpec extends DisciplineSuite with Generators {
 
   def roundTrip[A, B](b: B)(implicit codec: ConfigCodec[A, B]): Boolean =
     codec.decode(None, codec.encode(b)) == Right(b)
+
+  /**
+    * Returns durations which Scala 2.12 parses without rounding.
+    */
+  val finiteDurationGen: Gen[FiniteDuration] =
+    arbitrary[FiniteDuration].filter { duration =>
+      duration.unit == NANOSECONDS || duration.toNanos.toDouble.toLong == duration.toNanos
+    }
 
   property("ConfigCodec.base64.roundTrip") {
     val gen =
@@ -83,7 +91,7 @@ final class ConfigCodecSpec extends DisciplineSuite with Generators {
   property("ConfigCodec.duration.roundTrip") {
     val gen: Gen[Duration] =
       Gen.frequency(
-        8 -> arbitrary[FiniteDuration],
+        8 -> finiteDurationGen,
         1 -> Gen.const(Duration.Inf),
         1 -> Gen.const(Duration.MinusInf)
       )
@@ -92,7 +100,7 @@ final class ConfigCodecSpec extends DisciplineSuite with Generators {
   }
 
   property("ConfigCodec.finiteDuration.roundTrip") {
-    forAll { (finiteDuration: FiniteDuration) =>
+    forAll(finiteDurationGen) { (finiteDuration: FiniteDuration) =>
       roundTrip[String, FiniteDuration](finiteDuration)
     }
   }
