@@ -9,8 +9,8 @@ package ciris
 import cats.data.Chain
 import cats.kernel.laws.discipline.EqTests
 import cats.syntax.all._
+import ciris.internal.uncapitalize
 import org.scalacheck.Arbitrary.arbitrary
-import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 
 final class ConfigErrorSpec extends DisciplineSuite with Generators {
@@ -158,7 +158,7 @@ final class ConfigErrorSpec extends DisciplineSuite with Generators {
       assert(error.messages.size == 1)
 
       val message = error.messages.toList.head
-      message === s"Missing ${ConfigError.uncapitalize(key.description)}"
+      message === s"Missing ${uncapitalize(key.description)}"
     }
   }
 
@@ -296,23 +296,6 @@ final class ConfigErrorSpec extends DisciplineSuite with Generators {
         case _                  => false
       }
     }
-  }
-
-  property("ConfigError#uncapitalize") {
-    forAll(Gen.alphaStr) { (s: String) =>
-      val expected =
-        if (s.headOption.exists(_.isUpper) && !s.lift(1).exists(_.isUpper))
-          s"${s.charAt(0).toLower}" ++ s.tail
-        else
-          s
-
-      ConfigError.uncapitalize(s) === expected
-    }
-  }
-
-  test("ConfigError#uncapitalize.acronym") {
-    assertEquals(ConfigError.uncapitalize("AWS parameter"), "AWS parameter")
-    assertEquals(ConfigError.uncapitalize("Parameter"), "parameter")
   }
 
   test("ConfigError.missing.messages.acronym") {

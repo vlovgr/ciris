@@ -104,6 +104,14 @@ final class AwsSsmParametersSpec extends CatsEffectSuite {
     }
   }
 
+  test("fromSigningClient.fields") {
+    recording(parameterResponse("value")).map { case (parameters, _) =>
+      val fields = parameters("name").fields.toList
+      assertEquals(fields.map(_.keys), List(List(ConfigKey("parameter name from AWS SSM"))))
+      assertEquals(fields.map(_.secret), List(true))
+    }
+  }
+
   test("fromSigningClient.request") {
     recording(parameterResponse("value")).flatMap { case (parameters, recorded) =>
       parameters("name").load[IO] >> recorded.map {

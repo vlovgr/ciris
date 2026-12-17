@@ -10,6 +10,7 @@ import cats.{Eq, Show}
 import cats.data.Chain
 import cats.syntax.all._
 import ciris.ConfigError._
+import ciris.internal.uncapitalize
 
 /**
   * Error which occurred while loading or decoding configuration values.
@@ -341,14 +342,6 @@ object ConfigError {
       }
     } else {
       create(errors)
-    }
-
-  private[ciris] final def uncapitalize(s: String): String =
-    if (s.length == 0 || s.charAt(0).isLower || (s.length > 1 && s.charAt(1).isUpper)) s
-    else {
-      val chars = s.toCharArray
-      chars(0) = chars(0).toLower
-      new String(chars)
     }
 
   /**
