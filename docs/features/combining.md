@@ -36,6 +36,13 @@ for {
 } yield ApiConfig(port, timeout)
 ```
 
+There is also a `Monad` instance, so we can use functions like `traverse` to load values sequentially. Its `pure` is `default`, which is also available as `ConfigValue.pure`.
+
+```scala mdoc:silent
+val ports: ConfigValue[Effect, List[Int]] =
+  List("API_PORT", "ADMIN_PORT").traverse(name => env(name).as[Int])
+```
+
 When using `flatMap`, the configuration is only known after loading. For loading different configurations depending on a value, while still knowing the configurations without loading, see the page on [branching](branching.md).
 
 ## Alternatives
