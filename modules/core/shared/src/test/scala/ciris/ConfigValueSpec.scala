@@ -106,15 +106,21 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   val sequential
     : List[(String, ConfigValue[IO, String], ConfigValue[IO, String], ConfigValue[IO, String])] =
     List(
-      ("default >> default", default, default2, defaultWith(ConfigError.Empty, defaultValue2)),
+      ("default >> default", default, default2, defaultWith(defaultError2, defaultValue2)),
       ("default >> failed", default, failed, failed),
-      ("default >> loaded", default, loaded, loadedWith(ConfigError.Loaded, None, loadedValue)),
+      ("default >> loaded", default, loaded, loaded),
       ("default >> missing", default, missing, missing),
       ("failed >> default", failed, default, failed),
       ("failed >> failed", failed, failed2, failed),
       ("failed >> loaded", failed, loaded, failed),
       ("failed >> missing", failed, missing, failed),
-      ("loaded >> default", loaded, default, loadedWith(ConfigError.Loaded, None, defaultValue)),
+      (
+        "loaded >> default",
+        loaded,
+        default,
+        loadedWith(loadedError, Some(loadedKey), defaultValue)
+      ),
+      ("loaded >> default2", loaded, default2, loadedWith(loadedError, None, defaultValue2)),
       ("loaded >> failed", loaded, failed, failedWith(ConfigError.Loaded.and(failedError))),
       ("loaded >> loaded", loaded, loaded2, loadedWith(ConfigError.Loaded, None, loadedValue2)),
       ("loaded >> missing", loaded, missing, failedWith(ConfigError.Loaded.and(missingError))),
@@ -368,6 +374,24 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
     check(loaded.cases(Nil)(_ => loaded2), loadedWith(ConfigError.Loaded, None, loadedValue2))
   }
 
+  test("ConfigValue.configValueFlatMap") {
+    check(
+      ConfigValue.configValueFlatMap[IO].flatMap(loaded)(_ => default),
+      loadedWith(loadedError, Some(loadedKey), defaultValue)
+    )
+  }
+
+  test("ConfigValue.configValueMonad.pure") {
+    check(defaultValue.pure[ConfigValue[IO, *]], default)
+  }
+
+  test("ConfigValue.configValueMonad.sequence") {
+    check(
+      List(loaded, default, loaded2).sequence,
+      loadedWith(loadedError, None, List(loadedValue, defaultValue, loadedValue2))
+    )
+  }
+
   test("ConfigValue.default.default") {
     check(
       default.default(defaultValue2),
@@ -577,7 +601,7 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   test("ConfigValue.flatMap.default >> default") {
     check(
       default >> default2,
-      defaultWith(ConfigError.Empty, defaultValue2)
+      defaultWith(defaultError2, defaultValue2)
     )
   }
 
@@ -586,10 +610,7 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   }
 
   test("ConfigValue.flatMap.default >> loaded") {
-    check(
-      default >> loaded,
-      loadedWith(ConfigError.Loaded, None, loadedValue)
-    )
+    check(default >> loaded, loaded)
   }
 
   test("ConfigValue.flatMap.default >> missing") {
@@ -615,7 +636,14 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   test("ConfigValue.flatMap.loaded >> default") {
     check(
       loaded >> default,
-      loadedWith(ConfigError.Loaded, None, defaultValue)
+      loadedWith(loadedError, Some(loadedKey), defaultValue)
+    )
+  }
+
+  test("ConfigValue.flatMap.loaded >> default2") {
+    check(
+      loaded >> default2,
+      loadedWith(loadedError, None, defaultValue2)
     )
   }
 
@@ -908,6 +936,10 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
     )
   }
 
+  test("ConfigValue.pure") {
+    check(ConfigValue.pure(defaultValue), default)
+  }
+
   test("ConfigValue.redacted.default") {
     val defaultSensitive =
       ConfigValue.pure(
@@ -1037,10 +1069,7 @@ final class ConfigValueSpec extends CatsEffectSuite with ScalaCheckEffectSuite w
   }
 
   test("ConfigValue.select.loaded right") {
-    check(
-      loaded.map(_.asRight[String]).select(unexpected[String => String]),
-      loadedWith(ConfigError.Loaded, None, loadedValue)
-    )
+    check(loaded.map(_.asRight[String]).select(unexpected[String => String]), loaded)
   }
 
   test("ConfigValue.select.missing right") {

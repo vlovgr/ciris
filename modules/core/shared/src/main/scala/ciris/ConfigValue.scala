@@ -8,6 +8,7 @@ package ciris
 
 import cats.Apply
 import cats.FlatMap
+import cats.Monad
 import cats.NonEmptyParallel
 import cats.Show
 import cats.arrow.FunctionK
@@ -322,21 +323,22 @@ sealed abstract class ConfigValue[+F[_], A] {
     new ConfigValue[G, B] {
       override final def to[H[x] >: G[x]](implicit H: Async[H]): Resource[H, ConfigEntry[B]] =
         self.to[H].flatMap {
-          case Default(_, a) =>
+          case Default(e1, a) =>
             f(a).to[H].map {
-              case Default(_, b)      => ConfigEntry.default(b)
-              case failed @ Failed(_) => failed
-              case Loaded(_, _, b)    => ConfigEntry.loaded(None, b)
+              case Default(e2, b)           => Default(e1.and(e2), b)
+              case failed @ Failed(_)       => failed
+              case loaded @ Loaded(_, _, _) => loaded
             }
 
           case failed @ Failed(_) =>
             Resource.eval(H.pure(failed))
 
-          case Loaded(_, _, a) =>
+          case Loaded(e1, key, a) =>
             f(a).to[H].map {
-              case Default(_, b)   => ConfigEntry.loaded(None, b)
-              case Failed(e2)      => ConfigEntry.failed(ConfigError.Loaded.and(e2))
-              case Loaded(_, _, b) => ConfigEntry.loaded(None, b)
+              case Default(ConfigError.Empty, b) => Loaded(e1, key, b)
+              case Default(_, b)                 => Loaded(e1, None, b)
+              case Failed(e2)                    => ConfigEntry.failed(ConfigError.Loaded.and(e2))
+              case Loaded(_, _, b)               => ConfigEntry.loaded(None, b)
             }
         }
 
@@ -708,6 +710,14 @@ object ConfigValue extends ConfigValueTupleSyntax {
   final def missing[A](description: => String): ConfigValue[Effect, A] =
     ConfigValue.missing(ConfigKey(description))
 
+  /**
+    * Alias for `ConfigValue.default(value)`.
+    *
+    * @group Create
+    */
+  final def pure[A](value: A): ConfigValue[Effect, A] =
+    ConfigValue.default(value)
+
   private[ciris] final def pure[F[_], A](entry: ConfigEntry[A]): ConfigValue[F, A] =
     new ConfigValue[F, A] {
       override final def to[G[x] >: F[x]](implicit G: Async[G]): Resource[G, ConfigEntry[A]] =
@@ -796,10 +806,23 @@ object ConfigValue extends ConfigValueTupleSyntax {
   }
 
   /**
+    * Returns the same instance as `configValueMonad`.
+    *
     * @group Instances
     */
-  implicit final def configValueFlatMap[F[_]]: FlatMap[ConfigValue[F, *]] =
-    new FlatMap[ConfigValue[F, *]] {
+  final def configValueFlatMap[F[_]]: FlatMap[ConfigValue[F, *]] =
+    configValueMonad
+
+  /**
+    * Returns a `Monad` where `pure` is `default`.
+    *
+    * @group Instances
+    */
+  implicit final def configValueMonad[F[_]]: Monad[ConfigValue[F, *]] =
+    new Monad[ConfigValue[F, *]] {
+      override final def pure[A](a: A): ConfigValue[F, A] =
+        ConfigValue.pure(a)
+
       override final def flatMap[A, B](
         value: ConfigValue[F, A]
       )(f: A => ConfigValue[F, B]): ConfigValue[F, B] =
@@ -931,7 +954,7 @@ object ConfigValue extends ConfigValueTupleSyntax {
         configValueParApply
 
       override final val flatMap: FlatMap[ConfigValue[G, *]] =
-        configValueFlatMap
+        configValueMonad
 
       override final val parallel: FunctionK[ConfigValue[G, *], Par[G, *]] =
         new FunctionK[ConfigValue[G, *], Par[G, *]] {

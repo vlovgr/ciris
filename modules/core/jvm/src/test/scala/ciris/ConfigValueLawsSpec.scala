@@ -10,7 +10,7 @@ import cats.effect.IO
 import cats.effect.unsafe.implicits.global
 import cats.Eq
 import cats.laws._
-import cats.laws.discipline.{ApplyTests, FlatMapTests, NonEmptyParallelTests}
+import cats.laws.discipline.{ApplyTests, MonadTests, NonEmptyParallelTests}
 import cats.laws.discipline.catsLawsIsEqToProp
 import cats.syntax.all._
 import org.scalacheck.Prop.forAll
@@ -33,7 +33,7 @@ final class ConfigValueLawsSpec extends DisciplineSuite with Generators {
 
   checkAll(
     "ConfigValue",
-    FlatMapTests[ConfigValue[IO, *]].flatMap[String, String, String]
+    MonadTests[ConfigValue[IO, *]].stackUnsafeMonad[String, String, String]
   )
 
   checkAll(
@@ -48,9 +48,7 @@ final class ConfigValueLawsSpec extends DisciplineSuite with Generators {
 
   property("ConfigValue.select.identity") {
     forAll { (x: ConfigValue[IO, Either[String, String]]) =>
-      val lhs = x.select(ConfigValue.default((s: String) => s))
-      val rhs = x.map(_.merge).flatMap(ConfigValue.default(_).covary[IO])
-      lhs <-> rhs
+      x.select(ConfigValue.default((s: String) => s)) <-> x.map(_.merge)
     }
   }
 

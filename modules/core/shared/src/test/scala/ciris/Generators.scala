@@ -136,7 +136,7 @@ trait Generators extends GeneratorsRuntimePlatform {
 
   def configValueGen[F[_], A](gen: Gen[A]): Gen[ConfigValue[F, A]] =
     Gen.frequency(
-      3 -> configEntryGen(gen).map(ConfigValue.pure),
+      3 -> configEntryGen(gen).map(ConfigValue.pure[F, A](_)),
       1 -> Gen.const(ConfigValue.suspend[F, A](throw ConfigException(ConfigError.Empty)))
     )
 
