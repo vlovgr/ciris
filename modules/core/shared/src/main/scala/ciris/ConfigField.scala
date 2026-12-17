@@ -38,6 +38,13 @@ sealed abstract class ConfigField {
   def defaultKeys: List[ConfigKey]
 
   /**
+    * Returns `true` if the default value is shown as it
+    * would be configured; otherwise `false`, for example
+    * when it is shown using `toString`.
+    */
+  def defaultEncoded: Boolean
+
+  /**
     * Returns `true` if the field has a default value
     * or is optional; otherwise `false`.
     */
@@ -54,6 +61,13 @@ sealed abstract class ConfigField {
     * hold for the field to be used.
     */
   def conditions: List[ConfigCondition]
+
+  /**
+    * Returns `true` if the field is part of a combination
+    * of values used as an alternative with `or` or `alt`,
+    * when there is no default for the alternatives.
+    */
+  private[ciris] def combinedAlternative: Boolean
 }
 
 private[ciris] object ConfigField {
@@ -63,9 +77,11 @@ private[ciris] object ConfigField {
     typeName: Option[String],
     defaultValue: Option[String],
     defaultKeys: List[ConfigKey],
+    defaultEncoded: Boolean,
     optional: Boolean,
     secret: Boolean,
-    conditions: List[ConfigCondition]
+    conditions: List[ConfigCondition],
+    combinedAlternative: Boolean
   ) extends ConfigField {
     override final def toString: String = {
       val described = description.map(text => s"description = $text").toList

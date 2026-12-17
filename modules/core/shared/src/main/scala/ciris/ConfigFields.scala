@@ -28,11 +28,32 @@ sealed abstract class ConfigFields {
   def complete: Boolean
 
   /**
-    * Returns the fields as markdown tables, with one
-    * table for each combination of conditions.
+    * Returns the fields as markdown tables, with
+    * a table for each combination of conditions.
     */
   final def renderMarkdown: String =
     ConfigFields.renderMarkdown(toList)
+
+  /**
+    * Returns the environment variables as
+    * a `.env` file, using default values.
+    */
+  final def renderEnvFile: String =
+    ConfigFields.renderEnvFile(toList)
+
+  /**
+    * Returns the environment variables as a Kubernetes
+    * `ConfigMap` with the specified name.
+    */
+  final def renderConfigMap(name: String): String =
+    ConfigFields.renderConfigMap(toList, name)
+
+  /**
+    * Returns the system properties as a properties
+    * file, using default values.
+    */
+  final def renderProperties: String =
+    ConfigFields.renderProperties(toList)
 }
 
 private[ciris] object ConfigFields {
@@ -50,6 +71,8 @@ private[ciris] object ConfigFields {
   private final case class Pending(value: Any, keys: List[ConfigKey])
 
   private final case class Rendered(text: String)
+
+  private case object Absent
 
   private final case class Context(
     description: Option[String],
@@ -98,12 +121,14 @@ private[ciris] object ConfigFields {
         walk(node, context.copy(default = default))
 
       case ConfigNode.Optional(node) =>
-        val default = context.default.flatMap {
-          case Pending(None, _)           => None
-          case Pending(Some(value), keys) => Some(Pending(value, keys))
-          case pending                    => Some(pending)
-        }
-        walk(node, context.copy(default = default, optional = true))
+        val default =
+          context.default match {
+            case Some(Pending(Some(value), keys)) => Pending(value, keys)
+            case Some(Pending(None, keys))        => Pending(Absent, keys)
+            case Some(pending)                    => pending
+            case None                             => Pending(Absent, keysOf(node))
+          }
+        walk(node, context.copy(default = Some(default), optional = true))
 
       case ConfigNode.Secret(node) =>
         walk(node, context.copy(secret = true))
@@ -156,11 +181,13 @@ private[ciris] object ConfigFields {
       keys = List(key),
       description = context.description,
       typeName = context.typeName,
-      defaultValue = default.map(pending => render(pending.value)),
-      defaultKeys = default.map(_.keys).getOrElse(Nil),
+      defaultValue = default.flatMap(pending => text(pending.value)),
+      defaultKeys = context.default.map(_.keys).getOrElse(Nil),
+      defaultEncoded = default.exists(pending => encoded(pending.value)),
       optional = context.optional || context.default.isDefined,
       secret = context.secret,
-      conditions = context.conditions
+      conditions = context.conditions,
+      combinedAlternative = false
     )
   }
 
@@ -169,8 +196,8 @@ private[ciris] object ConfigFields {
     else
       context.default.map { pending =>
         pending.value match {
-          case Rendered(_) => pending
-          case value       => pending.copy(value = f(value))
+          case Rendered(_) | Absent => pending
+          case value                => pending.copy(value = f(value))
         }
       }
 
@@ -186,12 +213,12 @@ private[ciris] object ConfigFields {
       case Some(default) =>
         val walked = f(inner.copy(default = None, optional = true))
         walked.fields match {
-          case first :: rest if !first.secret =>
-            val value = Some(render(default.value))
-            walked.copy(fields =
-              first.copy(defaultValue = value, defaultKeys = default.keys) :: rest
-            )
-          case _ =>
+          case first :: rest =>
+            val value = if (first.secret) None else text(default.value)
+            val grouped =
+              first.copy(defaultValue = value, defaultKeys = default.keys, defaultEncoded = false)
+            walked.copy(fields = grouped :: rest)
+          case Nil =>
             walked
         }
       case None =>
@@ -230,7 +257,11 @@ private[ciris] object ConfigFields {
                 val next =
                   if (missing.isEmpty) walked.fields
                   else withCondition(walked.fields, context, missingCondition(missing))
-                ((missing ++ keysOf(node)).distinct, fields ++ next)
+                val combined = context.default.isEmpty && next.lengthCompare(1) > 0
+                (
+                  (missing ++ keysOf(node)).distinct,
+                  fields ++ (if (combined) next.map(_.copy(combinedAlternative = true)) else next)
+                )
             }
 
           Walked(fields, complete)
@@ -244,17 +275,22 @@ private[ciris] object ConfigFields {
       val keys = fields.flatMap(_.keys).distinct
       val typeNames = fields.flatMap(_.typeName).distinct
       val secret = fields.exists(_.secret)
-      val default = if (secret) None else fields.filter(_.defaultValue.isDefined).lastOption
+      val default =
+        fields
+          .filter(field => field.defaultValue.isDefined || field.defaultKeys.nonEmpty)
+          .lastOption
       Some(
         ConfigFieldImpl(
           keys = keys,
           description = fields.flatMap(_.description).headOption,
           typeName = if (typeNames.isEmpty) None else Some(typeNames.mkString(" or ")),
-          defaultValue = default.flatMap(_.defaultValue),
+          defaultValue = if (secret) None else default.flatMap(_.defaultValue),
           defaultKeys = default.map(field => (keys ++ field.defaultKeys).distinct).getOrElse(Nil),
+          defaultEncoded = !secret && default.exists(_.defaultEncoded),
           optional = fields.exists(_.optional),
           secret = secret,
-          conditions = context.conditions
+          conditions = context.conditions,
+          combinedAlternative = fields.exists(_.combinedAlternative)
         )
       )
     }
@@ -393,24 +429,41 @@ private[ciris] object ConfigFields {
       case value          => String.valueOf(value)
     }
 
-  def renderMarkdown(fields: List[ConfigField]): String = {
+  private def text(value: Any): Option[String] =
+    value match {
+      case Absent => None
+      case value  => Some(render(value))
+    }
+
+  private def encoded(value: Any): Boolean =
+    value match {
+      case Rendered(_) | Absent => false
+      case _                    => true
+    }
+
+  private def byConditions[A](items: List[A])(
+    conditions: A => List[ConfigCondition]
+  ): List[(List[ConfigCondition], List[A])] = {
     val groups =
-      fields.foldLeft(List.empty[(List[ConfigCondition], List[ConfigField])]) {
-        case (groups, field) =>
-          groups.indexWhere(_._1 == field.conditions) match {
-            case -1    => groups :+ ((field.conditions, List(field)))
-            case index => groups.updated(index, (field.conditions, groups(index)._2 :+ field))
-          }
+      items.foldLeft(List.empty[(List[ConfigCondition], List[A])]) { case (groups, item) =>
+        val key = conditions(item)
+        groups.indexWhere(_._1 == key) match {
+          case -1    => groups :+ ((key, List(item)))
+          case index => groups.updated(index, (key, groups(index)._2 :+ item))
+        }
       }
 
     val (unconditional, conditional) = groups.partition(_._1.isEmpty)
+    unconditional ++ conditional
+  }
 
+  def renderMarkdown(fields: List[ConfigField]): String = {
     val (sections, _) =
-      (unconditional ++ conditional).foldLeft((List.empty[String], 1)) {
+      byConditions(fields)(_.conditions).foldLeft((List.empty[String], 1)) {
         case ((sections, footnote), (conditions, fields)) =>
           val heading =
             if (conditions.isEmpty) Nil
-            else List(s"**When ${conditions.map(_.markdown).mkString(" and ")}**")
+            else List(s"When ${conditions.map(_.markdown).mkString(" and ")}:")
           val (table, footnotes) = renderTable(fields, footnote)
           (sections ++ heading ++ (table :: footnotes), footnote + footnotes.length)
       }
@@ -509,4 +562,171 @@ private[ciris] object ConfigFields {
 
   private def superscript(footnote: Int): String =
     footnote.toString.map(digit => "⁰¹²³⁴⁵⁶⁷⁸⁹".charAt(digit - '0'))
+
+  def renderEnvFile(fields: List[ConfigField]): String =
+    renderLines(fields, envFile).mkString("\n")
+
+  def renderConfigMap(fields: List[ConfigField], name: String): String = {
+    val data =
+      renderLines(fields, configMap) match {
+        case Nil   => List("data: {}")
+        case lines => "data:" :: lines.map(line => if (line.isEmpty) line else s"  $line")
+      }
+
+    (List("apiVersion: v1", "kind: ConfigMap", "metadata:", s"  name: ${yamlName(name)}") ++ data)
+      .mkString("\n")
+  }
+
+  def renderProperties(fields: List[ConfigField]): String =
+    renderLines(fields, properties).mkString("\n")
+
+  private final case class Syntax(
+    name: ConfigKey => Option[String],
+    writable: (String, String) => Boolean,
+    line: (String, String) => String
+  )
+
+  private val envFile: Syntax =
+    Syntax(
+      name = ConfigKey.Env.unapply,
+      writable = (name, value) => portableName(name) && envValue(value),
+      line = (name, value) => s"$name=$value"
+    )
+
+  private val configMap: Syntax =
+    Syntax(
+      name = ConfigKey.Env.unapply,
+      writable = (name, _) => portableName(name),
+      line = (name, value) => s"${yamlName(name)}: ${yamlString(value)}"
+    )
+
+  private val properties: Syntax =
+    Syntax(
+      name = ConfigKey.Prop.unapply,
+      writable = (_, _) => true,
+      line = (name, value) =>
+        s"${escapeProperty(name, key = true)}=${escapeProperty(value, key = false)}"
+    )
+
+  private def renderLines(fields: List[ConfigField], syntax: Syntax): List[String] = {
+    val all = fields.toVector
+
+    val names =
+      all.map(_.keys.flatMap(key => syntax.name(key).map(name => (key, name))).headOption)
+
+    val values =
+      all.zip(names).map {
+        case (field, Some((_, name))) if field.defaultEncoded && !field.combinedAlternative =>
+          field.defaultValue.filter(syntax.writable(name, _))
+        case _ => None
+      }
+
+    def standalone(index: Int): Boolean =
+      (names(index), values(index)) match {
+        case (Some((key, _)), Some(_)) =>
+          all.indices.forall(other => other == index || !all(other).keys.contains(key))
+        case _ => false
+      }
+
+    def uncommented(index: Int): Boolean = {
+      val shared = all.filter(_.defaultKeys.exists(all(index).keys.contains))
+      standalone(index) && shared.forall { field =>
+        all.indices.filter(all(_).keys.exists(field.defaultKeys.contains)).forall(standalone)
+      }
+    }
+
+    val entries =
+      all.indices.toList.flatMap { index =>
+        names(index).map { case (_, name) =>
+          val line = syntax.line(name, values(index).getOrElse(""))
+          (all(index), if (uncommented(index)) line else s"# $line")
+        }
+      }
+
+    val sections =
+      byConditions(entries)(_._1.conditions).flatMap { case (conditions, entries) =>
+        val heading =
+          if (conditions.isEmpty) Nil
+          else comment(s"When ${conditions.map(_.description).mkString(" and ")}:")
+
+        paragraphs(entries) match {
+          case first :: rest => (heading ++ first) :: rest
+          case Nil           => Nil
+        }
+      }
+
+    sections.flatMap("" :: _).drop(1)
+  }
+
+  private def paragraphs(entries: List[(ConfigField, String)]): List[List[String]] =
+    entries match {
+      case (field, line) :: rest =>
+        field.description match {
+          case Some(description) =>
+            (comment(description) :+ line) :: paragraphs(rest)
+          case None =>
+            val (lines, next) = entries.span(_._1.description.isEmpty)
+            lines.map(_._2) :: paragraphs(next)
+        }
+      case Nil => Nil
+    }
+
+  private val lineBreaks: Pattern =
+    Pattern.compile("\\r\\n|[\\n\\r\\u0085\\u2028\\u2029]")
+
+  private def comment(text: String): List[String] =
+    lineBreaks.split(text).toList.map(line => if (line.isEmpty) "#" else s"# $line")
+
+  private val portableNames: Pattern =
+    Pattern.compile("[-._A-Za-z][-._A-Za-z0-9]*")
+
+  private def portableName(name: String): Boolean =
+    portableNames.matcher(name).matches
+
+  private def envValue(value: String): Boolean = {
+    def blank(char: Char): Boolean = char.isWhitespace || char.isSpaceChar
+    value.isEmpty || (
+      !value.exists(char => char.isControl || char == '#' || char == '$') &&
+        !blank(value.head) && !blank(value.last) && !"\"'`".contains(value.head)
+    )
+  }
+
+  private val yamlPlain: Pattern =
+    Pattern.compile("[A-Za-z_][-._A-Za-z0-9]*")
+
+  private val yamlReserved: Set[String] =
+    Set("y", "yes", "n", "no", "true", "false", "on", "off", "null")
+
+  private def yamlName(name: String): String =
+    if (yamlPlain.matcher(name).matches && !yamlReserved.contains(name.toLowerCase)) name
+    else yamlString(name)
+
+  private def yamlString(text: String): String =
+    text
+      .map {
+        case '\\'                      => "\\\\"
+        case '"'                       => "\\\""
+        case '\n'                      => "\\n"
+        case '\r'                      => "\\r"
+        case '\t'                      => "\\t"
+        case char if yamlEscaped(char) => "\\u%04x".format(char.toInt)
+        case char                      => char.toString
+      }
+      .mkString("\"", "", "\"")
+
+  private def yamlEscaped(char: Char): Boolean =
+    char.isControl || char == 0x2028 || char == 0x2029 || char == 0xfeff
+
+  private def escapeProperty(text: String, key: Boolean): String =
+    text.zipWithIndex.map {
+      case ('\\', _)                                 => "\\\\"
+      case (' ', index) if key || index == 0         => "\\ "
+      case ('\t', _)                                 => "\\t"
+      case ('\n', _)                                 => "\\n"
+      case ('\r', _)                                 => "\\r"
+      case ('\f', _)                                 => "\\f"
+      case (char, _) if key && "=:#!".contains(char) => s"\\$char"
+      case (char, _) if char < 0x20 || char > 0x7e   => "\\u%04X".format(char.toInt)
+      case (char, _)                                 => char.toString
+    }.mkString
 }

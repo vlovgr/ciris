@@ -48,7 +48,7 @@ final class ConfigFieldsSpec extends FunSuite {
          || ------------ | -------- |
          || Feature flag | Yes      |
          |
-         |**When feature flag is `true`**
+         |When feature flag is `true`:
          |
          || Key                                                         | Type     | Required |
          || ----------------------------------------------------------- | -------- | -------- |
@@ -69,7 +69,7 @@ final class ConfigFieldsSpec extends FunSuite {
          || ------------------------------ | ------------- | -------- |
          || Environment variable `APP_ENV` | `Environment` | Yes      |
          |
-         |**When environment variable `APP_ENV` is `Production`**
+         |When environment variable `APP_ENV` is `Production`:
          |
          || Key                             | Type  | Required |
          || ------------------------------- | ----- | -------- |
@@ -107,7 +107,7 @@ final class ConfigFieldsSpec extends FunSuite {
          || ------------------------------ | ------------- | -------- |
          || Environment variable `APP_ENV` | `Environment` | Yes      |
          |
-         |**When environment variable `APP_ENV` is `Testing` or `Production`**
+         |When environment variable `APP_ENV` is `Testing` or `Production`:
          |
          || Key                             | Type  | Required |
          || ------------------------------- | ----- | -------- |
@@ -133,7 +133,7 @@ final class ConfigFieldsSpec extends FunSuite {
          || ------------------------------ | ------------- | -------- |
          || Environment variable `APP_ENV` | `Environment` | Yes      |
          |
-         |**When environment variable `APP_ENV` is `production`**
+         |When environment variable `APP_ENV` is `production`:
          |
          || Key                             | Type  | Required |
          || ------------------------------- | ----- | -------- |
@@ -305,6 +305,22 @@ final class ConfigFieldsSpec extends FunSuite {
     assertEquals(value.fields.toList.map(_.defaultValue), List(Some("a"), Some("b"), Some("c")))
   }
 
+  test("defaultEncoded") {
+    def encoded[A](value: ConfigValue[Effect, A]): List[Boolean] =
+      value.fields.toList.map(_.defaultEncoded)
+
+    assertEquals(encoded(env("A").as[Int].default(1)), List(true))
+    assertEquals(encoded(env("A").as[Int].imap(Port(_))(_.value).default(Port(1))), List(true))
+    assertEquals(
+      encoded(env("A").as[Int].as(ConfigDecoder[Int].map(Port(_))).default(Port(1))),
+      List(false)
+    )
+    assertEquals(encoded(env("A").map(identity).default("a")), List(false))
+    assertEquals(encoded(env("A").default("a").option), List(false))
+    assertEquals(encoded(env("A").secret.default(Secret("a"))), List(false))
+    assertEquals(encoded(env("A").as[Int]), List(false))
+  }
+
   test("describe") {
     checkMarkdown(
       env("API_PORT").as[Int].default(9000).describe("Port the API listens on"),
@@ -393,7 +409,7 @@ final class ConfigFieldsSpec extends FunSuite {
          || ------------------------------ | --------- | -------- |
          || Environment variable `USE_TLS` | `Boolean` | Yes      |
          |
-         |**When environment variable `USE_TLS` is `true`**
+         |When environment variable `USE_TLS` is `true`:
          |
          || Key                             | Type     | Required |
          || ------------------------------- | -------- | -------- |
@@ -410,7 +426,7 @@ final class ConfigFieldsSpec extends FunSuite {
          || ----------------------------------- | -------- |
          || Key \[a\] \*b\* \_c\_ \`d\` \\e \|f | Yes      |
          |
-         |**When key \[a\] \*b\* \_c\_ \`d\` \\e |f is `true`**
+         |When key \[a\] \*b\* \_c\_ \`d\` \\e |f is `true`:
          |
          || Key                          | Type     | Required |
          || ---------------------------- | -------- | -------- |
@@ -454,6 +470,51 @@ final class ConfigFieldsSpec extends FunSuite {
     )
   }
 
+  test("option.default.cases") {
+    val value =
+      env("APP_ENV")
+        .as[Environment]
+        .cases(environments) {
+          case Local | Testing => env("API_PORT").as[Int].default(9000)
+          case Production      => env("API_PORT").as[Int]
+        }
+        .option
+
+    checkMarkdown(
+      value,
+      """|| Key                            | Type          |
+         || ------------------------------ | ------------- |
+         || Environment variable `APP_ENV` | `Environment` |
+         |
+         |When environment variable `APP_ENV` is `Local` or `Testing`:
+         |
+         || Key                             | Type  | Default |
+         || ------------------------------- | ----- | ------- |
+         || Environment variable `API_PORT` | `Int` | `9000`  |
+         |
+         |When environment variable `APP_ENV` is `Production`:
+         |
+         || Key                             | Type  |
+         || ------------------------------- | ----- |
+         || Environment variable `API_PORT` | `Int` |"""
+    )
+  }
+
+  test("option.default.inner") {
+    val expected =
+      """|| Key                                | Type  |
+         || ---------------------------------- | ----- |
+         || Environment variable `API_TIMEOUT` | `Int` |"""
+
+    checkMarkdown(env("API_TIMEOUT").as[Int].default(20).option, expected)
+    checkMarkdown(env("API_TIMEOUT").as[Int].default(20).map(identity).option, expected)
+    checkMarkdown(env("API_TIMEOUT").as[Int].default(20).option.default(None), expected)
+    assertEquals(
+      env("API_TIMEOUT").as[Int].default(20).option.fields.toList.map(_.defaultKeys),
+      List(List(ConfigKey.env("API_TIMEOUT")))
+    )
+  }
+
   test("or") {
     checkMarkdown(
       env("API_PORT").or(prop("api.port")).as[Int].default(9000),
@@ -471,7 +532,7 @@ final class ConfigFieldsSpec extends FunSuite {
          || Environment variable `API_HOST` | `String` | Yes      |
          || Environment variable `API_PORT` | `String` | Yes      |
          |
-         |**When environment variable `API_HOST` and environment variable `API_PORT` are missing**
+         |When environment variable `API_HOST` and environment variable `API_PORT` are missing:
          |
          || Key                            | Type     | Required |
          || ------------------------------ | -------- | -------- |
@@ -505,6 +566,252 @@ final class ConfigFieldsSpec extends FunSuite {
          || Environment variable `API_PORT`    | `Int`    | `9000`  |          |        |
          || Environment variable `API_KEY`     | `String` |         | Yes      | Yes    |
          || Environment variable `API_TIMEOUT` | `Int`    |         |          |        |"""
+    )
+  }
+
+  val api: ConfigValue[Effect, (Secret[String], Option[String], Int, FiniteDuration)] =
+    (
+      env("API_KEY").secret,
+      env("API_HOST").option,
+      env("API_PORT").or(prop("api.port")).as[Int].default(9000),
+      env("API_TIMEOUT").as[FiniteDuration].default(20.seconds).describe("Timeout for requests")
+    ).parTupled
+
+  test("renderConfigMap") {
+    assertEquals(
+      api.fields.renderConfigMap("api"),
+      """|apiVersion: v1
+         |kind: ConfigMap
+         |metadata:
+         |  name: api
+         |data:
+         |  # API_KEY: ""
+         |  # API_HOST: ""
+         |  API_PORT: "9000"
+         |
+         |  # Timeout for requests
+         |  API_TIMEOUT: "20 seconds"""".stripMargin
+    )
+  }
+
+  test("renderConfigMap.empty") {
+    assertEquals(
+      ConfigValue.default(1).fields.renderConfigMap("1api"),
+      """|apiVersion: v1
+         |kind: ConfigMap
+         |metadata:
+         |  name: "1api"
+         |data: {}""".stripMargin
+    )
+  }
+
+  test("renderConfigMap.escape") {
+    val text = "\\\"\t" + List(0x07, 0x85, 0x2028).map(_.toChar).mkString + "é"
+    val lines = env("A").default(text).fields.renderConfigMap("api").split("\n").toList
+    assertEquals(lines.last, "  A: \"\\\\\\\"\\t\\u0007\\u0085\\u2028é\"")
+  }
+
+  test("renderConfigMap.names") {
+    val value =
+      (
+        env("true").default("a"),
+        env(".inf").default("b"),
+        env("1").default("c"),
+        env("D E").default("d")
+      ).parTupled
+
+    assertEquals(
+      value.fields.renderConfigMap("api").split("\n").toList.takeRight(4),
+      List("  \"true\": \"a\"", "  \".inf\": \"b\"", "  # \"1\": \"\"", "  # \"D E\": \"\"")
+    )
+  }
+
+  test("renderEnvFile") {
+    assertEquals(
+      api.fields.renderEnvFile,
+      """|# API_KEY=
+         |# API_HOST=
+         |API_PORT=9000
+         |
+         |# Timeout for requests
+         |API_TIMEOUT=20 seconds""".stripMargin
+    )
+  }
+
+  test("renderEnvFile.alternatives") {
+    val value =
+      (env("A").default("a"), env("B")).parTupled
+        .or((env("C").default("c"), env("D").default("d")).parTupled)
+
+    assertEquals(
+      value.fields.renderEnvFile,
+      """|# A=
+         |# B=
+         |
+         |# When environment variable A and environment variable B are missing:
+         |# C=
+         |# D=""".stripMargin
+    )
+  }
+
+  test("renderEnvFile.cases") {
+    val value =
+      env("APP_ENV").as[Environment].cases(environments) {
+        case Local | Testing => env("API_PORT").as[Int].default(9000)
+        case Production      =>
+          (
+            env("API_PORT").as[Int],
+            env("API_HOST").default("0.0.0.0").describe("Host to bind to")
+          ).parMapN((port, _) => port)
+      }
+
+    assertEquals(
+      value.fields.renderEnvFile,
+      """|# APP_ENV=
+         |
+         |# When environment variable APP_ENV is Local or Testing:
+         |# API_PORT=9000
+         |
+         |# When environment variable APP_ENV is Production:
+         |# API_PORT=
+         |
+         |# Host to bind to
+         |API_HOST=0.0.0.0""".stripMargin
+    )
+  }
+
+  test("renderEnvFile.describe") {
+    val value =
+      (
+        env("A").default("a"),
+        env("B").default("b").describe("First line\n\nsecond line"),
+        env("C").default("c")
+      ).parTupled
+
+    assertEquals(
+      value.fields.renderEnvFile,
+      """|A=a
+         |
+         |# First line
+         |#
+         |# second line
+         |B=b
+         |
+         |C=c""".stripMargin
+    )
+  }
+
+  test("renderEnvFile.empty") {
+    assertEquals(ConfigValue.default(1).fields.renderEnvFile, "")
+    assertEquals(prop("a").default("a").fields.renderEnvFile, "")
+    assertEquals(
+      ConfigValue
+        .missing[String](ConfigKey.named("environment variable", "A"))
+        .fields
+        .renderEnvFile,
+      ""
+    )
+  }
+
+  test("renderEnvFile.grouped") {
+    val value =
+      (env("API_PORT").as[Int], env("API_HOST").default("localhost"))
+        .parMapN((_, _))
+        .default((9000, "0.0.0.0"))
+
+    assertEquals(value.fields.renderEnvFile, "# API_PORT=\n# API_HOST=localhost")
+  }
+
+  test("renderEnvFile.grouped.secret") {
+    val key = ConfigKey.env("API_KEY")
+    val host = ConfigKey.env("API_HOST")
+    val value =
+      (env("API_KEY").secret, env("API_HOST").default("localhost"))
+        .parMapN((_, _))
+        .default((Secret("key"), "0.0.0.0"))
+
+    assertEquals(value.fields.renderEnvFile, "# API_KEY=\n# API_HOST=localhost")
+    assertEquals(value.fields.toList.map(_.defaultKeys), List(List(key, host), List(host)))
+  }
+
+  test("renderEnvFile.inexact") {
+    val value =
+      (
+        env("API_PORT").as[Int].as(ConfigDecoder[Int].map(Port(_))).default(Port(9000)),
+        env("API_HOST").map(identity).default("localhost")
+      ).parTupled
+
+    assertEquals(value.fields.renderEnvFile, "# API_PORT=\n# API_HOST=")
+  }
+
+  test("renderEnvFile.option") {
+    val value =
+      (
+        env("A").default("a").option,
+        env("B").as[Int].option.default(Some(1)),
+        (env("C").default("c"), env("D")).parTupled.option
+      ).parTupled
+
+    assertEquals(value.fields.renderEnvFile, "# A=\nB=1\n# C=\n# D=")
+  }
+
+  test("renderEnvFile.split") {
+    val value =
+      (env("API_PORT").as[Int], env("API_TIMEOUT").as[FiniteDuration])
+        .parImapN(ApiConfig.apply)(config => (config.port, config.timeout))
+        .default(ApiConfig(3000, 20.seconds))
+
+    assertEquals(value.fields.renderEnvFile, "API_PORT=3000\nAPI_TIMEOUT=20 seconds")
+
+    val mixed =
+      (env("API_PORT").as[Int], prop("api.timeout").as[FiniteDuration])
+        .parImapN(ApiConfig.apply)(config => (config.port, config.timeout))
+        .default(ApiConfig(3000, 20.seconds))
+
+    assertEquals(mixed.fields.renderEnvFile, "# API_PORT=3000")
+    assertEquals(mixed.fields.renderProperties, "# api.timeout=20 seconds")
+  }
+
+  test("renderEnvFile.values") {
+    val value =
+      (
+        env("A").default("a#b"),
+        env("B").default(" b"),
+        env("C").default("c\nd"),
+        env("D").default("$d"),
+        env("E").default("\"e\""),
+        env("F G").default("f"),
+        env("H").default(""),
+        env("I").default("i j=k")
+      ).parTupled
+
+    assertEquals(
+      value.fields.renderEnvFile,
+      """|# A=
+         |# B=
+         |# C=
+         |# D=
+         |# E=
+         |# F G=
+         |H=
+         |I=i j=k""".stripMargin
+    )
+  }
+
+  test("renderProperties") {
+    assertEquals(api.fields.renderProperties, "api.port=9000")
+
+    val value =
+      (
+        prop("a b").default(" x\\y\n"),
+        prop("c=d").default("é"),
+        prop("#e").default("f:g #h"),
+        env("I").or(prop("i")).default("i")
+      ).parTupled
+
+    assertEquals(
+      value.fields.renderProperties,
+      List("a\\ b=\\ x\\\\y\\n", "c\\=d=\\u00E9", "\\#e=f:g #h", "i=i").mkString("\n")
     )
   }
 
@@ -555,7 +862,7 @@ final class ConfigFieldsSpec extends FunSuite {
          || --------------------------- | -------- | -------- |
          || Environment variable `PORT` | `String` | Yes      |
          |
-         |**When selected by environment variable `PORT`**
+         |When selected by environment variable `PORT`:
          |
          || Key                           | Type     | Required |
          || ----------------------------- | -------- | -------- |
