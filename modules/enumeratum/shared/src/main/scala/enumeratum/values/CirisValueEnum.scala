@@ -23,7 +23,7 @@ trait ByteCirisEnum[EntryType <: ByteEnumEntry] extends CirisValueEnum[Byte, Ent
   implicit override def cirisConfigDecoder(
     implicit typeName: TypeName[EntryType]
   ): ConfigDecoder[String, EntryType] =
-    Ciris.enumConfigDecoder(this)
+    Ciris.enumConfigCodec(this)
 }
 
 trait CharCirisEnum[EntryType <: CharEnumEntry] extends CirisValueEnum[Char, EntryType] {
@@ -32,7 +32,7 @@ trait CharCirisEnum[EntryType <: CharEnumEntry] extends CirisValueEnum[Char, Ent
   implicit override def cirisConfigDecoder(
     implicit typeName: TypeName[EntryType]
   ): ConfigDecoder[String, EntryType] =
-    Ciris.enumConfigDecoder(this)
+    Ciris.enumConfigCodec(this)
 }
 
 trait IntCirisEnum[EntryType <: IntEnumEntry] extends CirisValueEnum[Int, EntryType] {
@@ -41,7 +41,7 @@ trait IntCirisEnum[EntryType <: IntEnumEntry] extends CirisValueEnum[Int, EntryT
   implicit override def cirisConfigDecoder(
     implicit typeName: TypeName[EntryType]
   ): ConfigDecoder[String, EntryType] =
-    Ciris.enumConfigDecoder(this)
+    Ciris.enumConfigCodec(this)
 }
 
 trait LongCirisEnum[EntryType <: LongEnumEntry] extends CirisValueEnum[Long, EntryType] {
@@ -50,7 +50,7 @@ trait LongCirisEnum[EntryType <: LongEnumEntry] extends CirisValueEnum[Long, Ent
   implicit override def cirisConfigDecoder(
     implicit typeName: TypeName[EntryType]
   ): ConfigDecoder[String, EntryType] =
-    Ciris.enumConfigDecoder(this)
+    Ciris.enumConfigCodec(this)
 }
 
 trait ShortCirisEnum[EntryType <: ShortEnumEntry] extends CirisValueEnum[Short, EntryType] {
@@ -59,7 +59,7 @@ trait ShortCirisEnum[EntryType <: ShortEnumEntry] extends CirisValueEnum[Short, 
   implicit override def cirisConfigDecoder(
     implicit typeName: TypeName[EntryType]
   ): ConfigDecoder[String, EntryType] =
-    Ciris.enumConfigDecoder(this)
+    Ciris.enumConfigCodec(this)
 }
 
 trait StringCirisEnum[EntryType <: StringEnumEntry] extends CirisValueEnum[String, EntryType] {
@@ -68,5 +68,5 @@ trait StringCirisEnum[EntryType <: StringEnumEntry] extends CirisValueEnum[Strin
   implicit override def cirisConfigDecoder(
     implicit typeName: TypeName[EntryType]
   ): ConfigDecoder[String, EntryType] =
-    Ciris.enumConfigDecoder(this)
+    Ciris.enumConfigCodec(this)
 }

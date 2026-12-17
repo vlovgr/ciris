@@ -7,25 +7,26 @@
 package ciris
 
 import com.comcast.ip4s._
+import org.http4s.Header
 import org.http4s.Uri
 import org.http4s.headers.Origin
 
 package object http4s {
   implicit final val hostConfigDecoder: ConfigDecoder[String, Host] =
-    ConfigDecoder[String].mapOption("Host")(Host.fromString)
+    ConfigCodec[String].imapOption("Host")(Host.fromString)(_.toString)
 
   implicit final val hostnameConfigDecoder: ConfigDecoder[String, Hostname] =
-    ConfigDecoder[String].mapOption("Hostname")(Hostname.fromString)
+    ConfigCodec[String].imapOption("Hostname")(Hostname.fromString)(_.toString)
 
   implicit final val ipAddressConfigDecoder: ConfigDecoder[String, IpAddress] =
-    ConfigDecoder[String].mapOption("IpAddress")(IpAddress.fromString)
+    ConfigCodec[String].imapOption("IpAddress")(IpAddress.fromString)(_.toString)
 
   implicit final val portConfigDecoder: ConfigDecoder[String, Port] =
-    ConfigDecoder[String].mapOption("Port")(Port.fromString)
+    ConfigCodec[String].imapOption("Port")(Port.fromString)(_.toString)
 
   implicit final val uriConfigDecoder: ConfigDecoder[String, Uri] =
-    ConfigDecoder[String].mapOption("Uri")(Uri.fromString(_).toOption)
+    ConfigCodec[String].imapOption("Uri")(Uri.fromString(_).toOption)(_.renderString)
 
   implicit final val originConfigDecoder: ConfigDecoder[String, Origin] =
-    ConfigDecoder[String].mapOption("Origin")(Origin.parse(_).toOption)
+    ConfigCodec[String].imapOption("Origin")(Origin.parse(_).toOption)(Header[Origin].value)
 }

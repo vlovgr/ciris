@@ -19,8 +19,16 @@ package object refined {
     typeName: TypeName[F[B, P]]
   ): ConfigDecoder[A, F[B, P]] = {
     val refine = refType.refine[P]
-    ConfigDecoder.withTypeName(Some(typeName.value))(decoder.mapEither { (key, b) =>
-      refine(b).left.map(reason => ConfigError.decode(typeName.value, key, b, Some(reason)))
-    })
+    val refined =
+      ConfigDecoder.withTypeName(Some(typeName.value))(decoder.mapEither { (key, b) =>
+        refine(b).left.map(reason => ConfigError.decode(typeName.value, key, b, Some(reason)))
+      })
+
+    decoder match {
+      case codec: ConfigCodec[A, B] =>
+        refined.withEncoder(value => codec.encode(refType.unwrap(value)))
+      case _ =>
+        refined
+    }
   }
 }

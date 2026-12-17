@@ -49,6 +49,8 @@ private[ciris] object ConfigFields {
 
   private final case class Pending(value: Any, keys: List[ConfigKey])
 
+  private final case class Rendered(text: String)
+
   private final case class Context(
     typeName: Option[String],
     default: Option[Pending],
@@ -77,15 +79,21 @@ private[ciris] object ConfigFields {
         Walked(Nil, complete = false)
 
       case ConfigNode.As(decoder, node) =>
-        walk(node, context.copy(typeName = context.typeName.orElse(decoder.typeName)))
+        val typeName = context.typeName.orElse(decoder.typeName)
+        walk(
+          node,
+          context.copy(typeName = typeName, default = mapDefault(context)(encode(decoder, _)))
+        )
 
       case ConfigNode.Default(value, node) =>
         val default = context.default.orElse(Some(Pending(value, keysOf(node))))
         walk(node, context.copy(default = default))
 
       case ConfigNode.Optional(node) =>
-        val default = context.default.collect { case Pending(Some(value), keys) =>
-          Pending(value, keys)
+        val default = context.default.flatMap {
+          case Pending(None, _)           => None
+          case Pending(Some(value), keys) => Some(Pending(value, keys))
+          case pending                    => Some(pending)
         }
         walk(node, context.copy(default = default, optional = true))
 
@@ -94,6 +102,9 @@ private[ciris] object ConfigFields {
 
       case ConfigNode.Mapped(node) =>
         grouped(context)(walk(node, _))
+
+      case ConfigNode.IMap(inverse, node) =>
+        walk(node, context.copy(typeName = None, default = mapDefault(context)(inverse)))
 
       case ConfigNode.Or(nodes) =>
         alternatives(nodes, context)
@@ -140,6 +151,22 @@ private[ciris] object ConfigFields {
       conditions = context.conditions
     )
   }
+
+  private def mapDefault(context: Context)(f: Any => Any): Option[Pending] =
+    if (context.secret) context.default
+    else
+      context.default.map { pending =>
+        pending.value match {
+          case Rendered(_) => pending
+          case value       => pending.copy(value = f(value))
+        }
+      }
+
+  private def encode(decoder: ConfigDecoder[_, _], value: Any): Any =
+    decoder match {
+      case codec: ConfigCodec[_, _] => codec.asInstanceOf[ConfigCodec[Any, Any]].encode(value)
+      case _                        => Rendered(render(value))
+    }
 
   private def grouped(context: Context)(f: Context => Walked): Walked = {
     val inner = context.copy(typeName = None)
@@ -242,7 +269,7 @@ private[ciris] object ConfigFields {
         case groups            =>
           val keys = keysOf(condition)
           groups.flatMap { case (values, fields) =>
-            withCondition(fields, context, valueCondition(keys, values.map(render)))
+            withCondition(fields, context, valueCondition(keys, values.map(label(condition, _))))
           }
       }
 
@@ -251,6 +278,12 @@ private[ciris] object ConfigFields {
 
     Walked(walkedCondition.fields ++ fields, complete)
   }
+
+  private def label(condition: ConfigNode, value: Any): String =
+    walk(condition, Context.initial.copy(default = Some(Pending(value, Nil)))).fields match {
+      case List(field) => field.defaultValue.getOrElse(render(value))
+      case _           => render(value)
+    }
 
   private def select(condition: ConfigNode, whenLeft: ConfigNode, context: Context): Walked = {
     val walkedCondition = walk(condition, context)
@@ -285,6 +318,7 @@ private[ciris] object ConfigFields {
         case ConfigNode.Optional(node)                  => go(node)
         case ConfigNode.Secret(node)                    => go(node)
         case ConfigNode.Mapped(node)                    => go(node)
+        case ConfigNode.IMap(_, node)                   => go(node)
         case ConfigNode.Or(nodes)                       => nodes.flatMap(go)
         case ConfigNode.Alt(nodes)                      => nodes.flatMap(go)
         case ConfigNode.Tupled(left, right)             => go(left) ++ go(right)
@@ -322,7 +356,10 @@ private[ciris] object ConfigFields {
     }
 
   private def render(value: Any): String =
-    String.valueOf(value)
+    value match {
+      case Rendered(text) => text
+      case value          => String.valueOf(value)
+    }
 
   def renderMarkdown(fields: List[ConfigField]): String = {
     val groups =

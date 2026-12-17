@@ -46,6 +46,20 @@ final class RefinedSpec extends CatsEffectSuite {
       .assertEquals(Left(false))
   }
 
+  test("refTypeConfigDecoder.codec") {
+    val codec = ConfigDecoder[String, PosInt].asInstanceOf[ConfigCodec[String, PosInt]]
+    val posInt = PosInt.unsafeFrom(5)
+    assertEquals(codec.encode(posInt), "5")
+    assertEquals(codec.decode(None, codec.encode(posInt)), Right(posInt))
+  }
+
+  test("refTypeConfigDecoder.decoder") {
+    implicit val decoder: ConfigDecoder[String, Int] = ConfigDecoder[String].map(_.length)
+    val refined = ConfigDecoder[String, PosInt]
+    assertEquals(refined.decode(None, "abc"), Right(PosInt.unsafeFrom(3)))
+    assert(!refined.isInstanceOf[ConfigCodec[_, _]])
+  }
+
   test("refTypeConfigDecoder.typeName") {
     val fields = env("A").as[PosInt].fields
     val typeNames = fields.toList.map(_.typeName)

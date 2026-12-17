@@ -14,6 +14,11 @@ import io.circe.Encoder
 import io.circe.parser.parse
 
 package object circe {
+  final def circeConfigCodec[A](
+    typeName: String
+  )(implicit decoder: Decoder[A], encoder: Encoder[A]): ConfigCodec[String, A] =
+    circeConfigDecoder[A](typeName).withEncoder(encoder(_).noSpaces)
+
   final def circeConfigDecoder[A](
     typeName: String
   )(implicit decoder: Decoder[A]): ConfigDecoder[String, A] =
@@ -77,7 +82,7 @@ package object circe {
     })
 
   implicit final val jsonConfigDecoder: ConfigDecoder[String, Json] =
-    circeConfigDecoder("Json")
+    circeConfigCodec[Json]("Json")
 
   implicit final def secretDecoder[A: Decoder: Show]: Decoder[Secret[A]] =
     Decoder[A].map(Secret(_))

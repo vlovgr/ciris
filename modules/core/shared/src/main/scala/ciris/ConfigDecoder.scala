@@ -7,6 +7,7 @@
 package ciris
 
 import cats.Contravariant
+import cats.Invariant
 import cats.MonadError
 import cats.Show
 import cats.syntax.all._
@@ -115,6 +116,28 @@ sealed abstract class ConfigDecoder[A, B] {
     }
 
   /**
+    * Returns a new [[ConfigCodec]] which decodes values with this
+    * decoder, and encodes values using the specified function.
+    */
+  final def withEncoder(encode: B => A): ConfigCodec[A, B] = {
+    val decoder = this
+    val _encode = encode
+    new ConfigCodec[A, B] {
+      override final def decode(key: Option[ConfigKey], value: A): Either[ConfigError, B] =
+        decoder.decode(key, value)
+
+      override final def encode(value: B): A =
+        _encode(value)
+
+      override private[ciris] final def typeName: Option[String] =
+        decoder.typeName
+
+      override final def toString: String =
+        "ConfigCodec$" + System.identityHashCode(this)
+    }
+  }
+
+  /**
     * Returns the name of the type values are decoded to, if known.
     */
   private[ciris] def typeName: Option[String] =
@@ -164,127 +187,62 @@ object ConfigDecoder {
   /**
     * @group Decoders
     */
-  implicit final val stringBigDecimalConfigDecoder: ConfigDecoder[String, BigDecimal] =
-    ConfigDecoder[String].mapOption("BigDecimal") { s =>
-      try {
-        Some(BigDecimal(s))
-      } catch {
-        case _: NumberFormatException =>
-          None
-      }
-    }
+  implicit final def stringBigDecimalConfigDecoder: ConfigDecoder[String, BigDecimal] =
+    ConfigCodec.stringBigDecimalConfigCodec
 
   /**
     * @group Decoders
     */
-  implicit final val stringBigIntConfigDecoder: ConfigDecoder[String, BigInt] =
-    ConfigDecoder[String].mapOption("BigInt") { s =>
-      try {
-        Some(BigInt(s))
-      } catch {
-        case _: NumberFormatException =>
-          None
-      }
-    }
+  implicit final def stringBigIntConfigDecoder: ConfigDecoder[String, BigInt] =
+    ConfigCodec.stringBigIntConfigCodec
 
   /**
     * @group Decoders
     */
-  implicit final val stringBooleanConfigDecoder: ConfigDecoder[String, Boolean] =
-    ConfigDecoder[String].mapOption("Boolean") { s =>
-      if (s.equalsIgnoreCase("true") || s.equalsIgnoreCase("yes") || s.equalsIgnoreCase("on"))
-        Some(true)
-      else if (s.equalsIgnoreCase("false") || s.equalsIgnoreCase("no") || s.equalsIgnoreCase("off"))
-        Some(false)
-      else
-        None
-    }
+  implicit final def stringBooleanConfigDecoder: ConfigDecoder[String, Boolean] =
+    ConfigCodec.stringBooleanConfigCodec
 
   /**
     * @group Decoders
     */
-  implicit final val stringByteConfigDecoder: ConfigDecoder[String, Byte] =
-    ConfigDecoder[String].mapOption("Byte") { s =>
-      try {
-        Some(s.toByte)
-      } catch {
-        case _: NumberFormatException =>
-          None
-      }
-    }
+  implicit final def stringByteConfigDecoder: ConfigDecoder[String, Byte] =
+    ConfigCodec.stringByteConfigCodec
 
   /**
     * @group Decoders
     */
-  implicit final val stringCharConfigDecoder: ConfigDecoder[String, Char] =
-    ConfigDecoder[String].collect("Char") {
-      case s if s.length == 1 => s.charAt(0)
-    }
+  implicit final def stringCharConfigDecoder: ConfigDecoder[String, Char] =
+    ConfigCodec.stringCharConfigCodec
 
   /**
     * @group Decoders
     */
-  implicit final val stringDoubleConfigDecoder: ConfigDecoder[String, Double] =
-    ConfigDecoder[String].mapOption("Double") { s =>
-      try {
-        Some {
-          if (s.lastOption.exists(_ == '%')) {
-            s.init.toDouble / 100d
-          } else {
-            s.toDouble
-          }
-        }
-      } catch {
-        case _: NumberFormatException =>
-          None
-      }
-    }
+  implicit final def stringDoubleConfigDecoder: ConfigDecoder[String, Double] =
+    ConfigCodec.stringDoubleConfigCodec
 
   /**
     * @group Decoders
     */
-  implicit final val stringDurationConfigDecoder: ConfigDecoder[String, Duration] =
-    ConfigDecoder[String].mapOption("Duration") { s =>
-      try {
-        Some(Duration(s))
-      } catch {
-        case _: IllegalArgumentException =>
-          None
-      }
-    }
+  implicit final def stringDurationConfigDecoder: ConfigDecoder[String, Duration] =
+    ConfigCodec.stringDurationConfigCodec
 
   /**
     * @group Decoders
     */
-  implicit final val stringFiniteDurationConfigDecoder: ConfigDecoder[String, FiniteDuration] =
-    ConfigDecoder[String, Duration].collect("FiniteDuration") { case finite: FiniteDuration =>
-      finite
-    }
+  implicit final def stringFiniteDurationConfigDecoder: ConfigDecoder[String, FiniteDuration] =
+    ConfigCodec.stringFiniteDurationConfigCodec
 
   /**
     * @group Decoders
     */
-  implicit final val stringFloatConfigDecoder: ConfigDecoder[String, Float] =
-    ConfigDecoder[String].mapOption("Float") { s =>
-      try {
-        Some {
-          if (s.lastOption.exists(_ == '%')) {
-            s.init.toFloat / 100f
-          } else {
-            s.toFloat
-          }
-        }
-      } catch {
-        case _: NumberFormatException =>
-          None
-      }
-    }
+  implicit final def stringFloatConfigDecoder: ConfigDecoder[String, Float] =
+    ConfigCodec.stringFloatConfigCodec
 
   /**
     * @group Decoders
     */
   implicit final def identityConfigDecoder[A]: ConfigDecoder[A, A] =
-    ConfigDecoder.lift(_.asRight)
+    ConfigCodec.identityConfigCodec
 
   /**
     * @group Decoders
@@ -328,15 +286,8 @@ object ConfigDecoder {
   /**
     * @group Decoders
     */
-  implicit final val stringIntConfigDecoder: ConfigDecoder[String, Int] =
-    ConfigDecoder[String].mapOption("Int") { s =>
-      try {
-        Some(s.toInt)
-      } catch {
-        case _: NumberFormatException =>
-          None
-      }
-    }
+  implicit final def stringIntConfigDecoder: ConfigDecoder[String, Int] =
+    ConfigCodec.stringIntConfigCodec
 
   /**
     * Returns a new [[ConfigDecoder]] which decodes values
@@ -353,28 +304,14 @@ object ConfigDecoder {
   /**
     * @group Decoders
     */
-  implicit final val stringLongConfigDecoder: ConfigDecoder[String, Long] =
-    ConfigDecoder[String].mapOption("Long") { s =>
-      try {
-        Some(s.toLong)
-      } catch {
-        case _: NumberFormatException =>
-          None
-      }
-    }
+  implicit final def stringLongConfigDecoder: ConfigDecoder[String, Long] =
+    ConfigCodec.stringLongConfigCodec
 
   /**
     * @group Decoders
     */
-  implicit final val stringShortConfigDecoder: ConfigDecoder[String, Short] =
-    ConfigDecoder[String].mapOption("Short") { s =>
-      try {
-        Some(s.toShort)
-      } catch {
-        case _: NumberFormatException =>
-          None
-      }
-    }
+  implicit final def stringShortConfigDecoder: ConfigDecoder[String, Short] =
+    ConfigCodec.stringShortConfigCodec
 
   /**
     * @group Instances
@@ -450,11 +387,19 @@ object ConfigDecoder {
     implicit def base64ConfigDecoder[A](
       implicit decoder: ConfigDecoder[String, A]
     ): ConfigDecoder[Base64, A] =
-      decoder.contramap(_.value)
+      decoder match {
+        case codec: ConfigCodec[String, A] =>
+          codec.contramap[Base64](_.value).withEncoder(value => Base64(codec.encode(value)))
+        case _ =>
+          decoder.contramap(_.value)
+      }
 
     private val whitespace: Pattern = Pattern.compile("\\s+")
 
     implicit val stringBase64ConfigDecoder: ConfigDecoder[String, Base64] =
+      decodeBase64.withEncoder(encodeBase64)
+
+    private def decodeBase64: ConfigDecoder[String, Base64] =
       ConfigDecoder.withTypeName(Some("Base64")) {
         ConfigDecoder[String].mapEither { case (key, value) =>
           def error(trailing: String): ConfigError =
@@ -480,5 +425,286 @@ object ConfigDecoder {
           }
         }
       }
+
+    private def encodeBase64(base64: Base64): String =
+      java.util.Base64.getEncoder.encodeToString(base64.value.getBytes(StandardCharsets.UTF_8))
   }
+}
+
+/**
+  * Decodes configuration values from a first type to a second type,
+  * and encodes values from the second type back to the first type.
+  */
+sealed abstract class ConfigCodec[A, B] extends ConfigDecoder[A, B] {
+
+  /**
+    * Encodes the specified value back to the first type.
+    */
+  def encode(value: B): A
+
+  /**
+    * Returns a new [[ConfigCodec]] which applies the specified
+    * function on decoded values, and the inverse when encoding.
+    */
+  final def imap[C](f: B => C)(g: C => B): ConfigCodec[A, C] =
+    map(f).withEncoder(c => encode(g(c)))
+
+  /**
+    * Returns a new [[ConfigCodec]] like [[ConfigDecoder#mapEither]],
+    * with the inverse function used when encoding.
+    */
+  final def imapEither[C](f: (Option[ConfigKey], B) => Either[ConfigError, C])(
+    g: C => B
+  ): ConfigCodec[A, C] =
+    mapEither(f).withEncoder(c => encode(g(c)))
+
+  /**
+    * Returns a new [[ConfigCodec]] like [[ConfigDecoder#mapOption]],
+    * with the inverse function used when encoding.
+    */
+  final def imapOption[C](typeName: String)(f: B => Option[C])(g: C => B)(
+    implicit show: Show[B]
+  ): ConfigCodec[A, C] =
+    mapOption(typeName)(f).withEncoder(c => encode(g(c)))
+}
+
+/**
+  * @groupname Create Creating Instances
+  * @groupprio Create 0
+  *
+  * @groupname Codecs Codec Instances
+  * @groupprio Codecs 1
+  *
+  * @groupname Instances Type Class Instances
+  * @groupprio Instances 2
+  */
+object ConfigCodec {
+
+  /**
+    * Returns a new [[ConfigCodec]] for the specified type
+    * without performing any kind of decoding or encoding.
+    *
+    * @group Create
+    */
+  final def identity[A]: ConfigCodec[A, A] =
+    identityConfigCodec
+
+  /**
+    * Returns a new [[ConfigCodec]] for the specified type
+    * without performing any kind of decoding or encoding.
+    * Alias for the [[ConfigCodec.identity]] function.
+    *
+    * @group Create
+    */
+  final def apply[A]: ConfigCodec[A, A] =
+    identity
+
+  /**
+    * Returns a [[ConfigCodec]] instance between the two
+    * specified types if an instance is available.
+    *
+    * @group Create
+    */
+  final def apply[A, B](implicit codec: ConfigCodec[A, B]): ConfigCodec[A, B] =
+    codec
+
+  /**
+    * @group Codecs
+    */
+  implicit final val stringBigDecimalConfigCodec: ConfigCodec[String, BigDecimal] =
+    ConfigCodec[String].imapOption("BigDecimal") { s =>
+      try {
+        Some(BigDecimal(s))
+      } catch {
+        case _: NumberFormatException =>
+          None
+      }
+    }(_.toString)
+
+  /**
+    * @group Codecs
+    */
+  implicit final val stringBigIntConfigCodec: ConfigCodec[String, BigInt] =
+    ConfigCodec[String].imapOption("BigInt") { s =>
+      try {
+        Some(BigInt(s))
+      } catch {
+        case _: NumberFormatException =>
+          None
+      }
+    }(_.toString)
+
+  /**
+    * @group Codecs
+    */
+  implicit final val stringBooleanConfigCodec: ConfigCodec[String, Boolean] =
+    ConfigCodec[String].imapOption("Boolean") { s =>
+      if (s.equalsIgnoreCase("true") || s.equalsIgnoreCase("yes") || s.equalsIgnoreCase("on"))
+        Some(true)
+      else if (s.equalsIgnoreCase("false") || s.equalsIgnoreCase("no") || s.equalsIgnoreCase("off"))
+        Some(false)
+      else
+        None
+    }(_.toString)
+
+  /**
+    * @group Codecs
+    */
+  implicit final val stringByteConfigCodec: ConfigCodec[String, Byte] =
+    ConfigCodec[String].imapOption("Byte") { s =>
+      try {
+        Some(s.toByte)
+      } catch {
+        case _: NumberFormatException =>
+          None
+      }
+    }(_.toString)
+
+  /**
+    * @group Codecs
+    */
+  implicit final val stringCharConfigCodec: ConfigCodec[String, Char] =
+    ConfigCodec[String]
+      .collect("Char") { case s if s.length == 1 => s.charAt(0) }
+      .withEncoder(_.toString)
+
+  /**
+    * @group Codecs
+    */
+  implicit final val stringDoubleConfigCodec: ConfigCodec[String, Double] =
+    ConfigCodec[String].imapOption("Double") { s =>
+      try {
+        Some {
+          if (s.lastOption.exists(_ == '%')) {
+            s.init.toDouble / 100d
+          } else {
+            s.toDouble
+          }
+        }
+      } catch {
+        case _: NumberFormatException =>
+          None
+      }
+    }(_.toString)
+
+  /**
+    * @group Codecs
+    */
+  implicit final val stringDurationConfigCodec: ConfigCodec[String, Duration] =
+    ConfigCodec[String].imapOption("Duration") { s =>
+      try {
+        Some(Duration(s))
+      } catch {
+        case _: IllegalArgumentException =>
+          None
+      }
+    } {
+      case Duration.Inf      => "Inf"
+      case Duration.MinusInf => "MinusInf"
+      case duration          => duration.toString
+    }
+
+  /**
+    * @group Codecs
+    */
+  implicit final val stringFiniteDurationConfigCodec: ConfigCodec[String, FiniteDuration] =
+    ConfigCodec[String, Duration]
+      .collect("FiniteDuration") { case finite: FiniteDuration => finite }
+      .withEncoder(_.toString)
+
+  /**
+    * @group Codecs
+    */
+  implicit final val stringFloatConfigCodec: ConfigCodec[String, Float] =
+    ConfigCodec[String].imapOption("Float") { s =>
+      try {
+        Some {
+          if (s.lastOption.exists(_ == '%')) {
+            s.init.toFloat / 100f
+          } else {
+            s.toFloat
+          }
+        }
+      } catch {
+        case _: NumberFormatException =>
+          None
+      }
+    }(_.toString)
+
+  /**
+    * @group Codecs
+    */
+  implicit final def identityConfigCodec[A]: ConfigCodec[A, A] =
+    ConfigCodec.lift[A, A](_.asRight)(a => a)
+
+  /**
+    * Returns a new [[ConfigCodec]] which decodes values using the
+    * first function, with access to the key, and encodes values
+    * using the second function.
+    *
+    * @group Create
+    */
+  final def instance[A, B](decode: (Option[ConfigKey], A) => Either[ConfigError, B])(
+    encode: B => A
+  ): ConfigCodec[A, B] =
+    ConfigDecoder.instance(decode).withEncoder(encode)
+
+  /**
+    * @group Codecs
+    */
+  implicit final val stringIntConfigCodec: ConfigCodec[String, Int] =
+    ConfigCodec[String].imapOption("Int") { s =>
+      try {
+        Some(s.toInt)
+      } catch {
+        case _: NumberFormatException =>
+          None
+      }
+    }(_.toString)
+
+  /**
+    * Returns a new [[ConfigCodec]] which decodes values using
+    * the first function, and encodes values using the second.
+    *
+    * @group Create
+    */
+  final def lift[A, B](decode: A => Either[ConfigError, B])(encode: B => A): ConfigCodec[A, B] =
+    ConfigDecoder.lift(decode).withEncoder(encode)
+
+  /**
+    * @group Codecs
+    */
+  implicit final val stringLongConfigCodec: ConfigCodec[String, Long] =
+    ConfigCodec[String].imapOption("Long") { s =>
+      try {
+        Some(s.toLong)
+      } catch {
+        case _: NumberFormatException =>
+          None
+      }
+    }(_.toString)
+
+  /**
+    * @group Codecs
+    */
+  implicit final val stringShortConfigCodec: ConfigCodec[String, Short] =
+    ConfigCodec[String].imapOption("Short") { s =>
+      try {
+        Some(s.toShort)
+      } catch {
+        case _: NumberFormatException =>
+          None
+      }
+    }(_.toString)
+
+  /**
+    * @group Instances
+    */
+  implicit final def configCodecInvariant[A]: Invariant[ConfigCodec[A, *]] =
+    new Invariant[ConfigCodec[A, *]] {
+      override final def imap[B, C](codec: ConfigCodec[A, B])(f: B => C)(
+        g: C => B
+      ): ConfigCodec[A, C] =
+        codec.imap(f)(g)
+    }
 }

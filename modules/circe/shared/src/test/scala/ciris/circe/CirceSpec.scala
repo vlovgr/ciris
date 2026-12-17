@@ -11,9 +11,52 @@ import cats.syntax.all._
 import ciris._
 import io.circe.Json
 import io.circe.syntax._
-import munit.CatsEffectSuite
+import munit.{CatsEffectSuite, ScalaCheckEffectSuite}
+import org.scalacheck.Arbitrary.arbitrary
+import org.scalacheck.Gen
+import org.scalacheck.Prop.forAll
 
-final class CirceSpec extends CatsEffectSuite {
+final class CirceSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
+  val jsonGen: Gen[Json] = {
+    val leaf =
+      Gen.oneOf(
+        Gen.const(Json.Null),
+        arbitrary[Boolean].map(Json.fromBoolean),
+        arbitrary[Int].map(Json.fromInt),
+        arbitrary[Double].map(Json.fromDoubleOrNull),
+        arbitrary[String].map(Json.fromString)
+      )
+
+    Gen.oneOf(
+      leaf,
+      Gen.listOf(leaf).map(Json.fromValues),
+      Gen.listOf(Gen.zip(arbitrary[String], leaf)).map(Json.fromFields)
+    )
+  }
+
+  property("jsonConfigDecoder.roundTrip") {
+    val codec = jsonConfigDecoder.asInstanceOf[ConfigCodec[String, Json]]
+    forAll(jsonGen) { json =>
+      assertEquals(codec.decode(None, codec.encode(json)), Right(json))
+    }
+  }
+
+  test("jsonConfigDecoder.default") {
+    val json = Json.obj("port" -> 9000.asJson, "hosts" -> List("a", "b").asJson)
+    val value = env("API").as[Json].default(json)
+    assertEquals(
+      value.fields.toList.map(_.defaultValue),
+      List(Some("""{"port":9000,"hosts":["a","b"]}"""))
+    )
+  }
+
+  test("circeConfigCodec") {
+    val codec = circeConfigCodec[List[Int]]("List[Int]")
+    assertEquals(codec.encode(List(80, 443)), "[80,443]")
+    assertEquals(codec.decode(None, codec.encode(List(80, 443))), Right(List(80, 443)))
+    assertEquals(codec.typeName, Some("List[Int]"))
+  }
+
   test("circeConfigDecoder.success") {
     default("123").as[Int](circeConfigDecoder("Int")).load[IO].assertEquals(123)
 

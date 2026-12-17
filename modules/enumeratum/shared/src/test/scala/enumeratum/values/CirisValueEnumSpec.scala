@@ -17,6 +17,25 @@ import org.scalacheck.Gen
 import scala.util.Try
 
 final class CirisValueEnumSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
+  def checkCodec[A <: ValueEnumEntry[_]](codec: ConfigCodec[String, A], values: Seq[A])(
+    implicit decoder: ConfigDecoder[String, A]
+  ): Unit =
+    values.foreach { entry =>
+      assertEquals(codec.encode(entry), entry.value.toString)
+      assertEquals(codec.decode(None, codec.encode(entry)), Right(entry))
+      val encoded = env("A").as[A].default(entry).fields.toList.flatMap(_.defaultValue)
+      assertEquals(encoded, List(entry.value.toString))
+    }
+
+  test("valueEnum.codec") {
+    checkCodec(Ciris.enumConfigCodec(CustomByteEnum), CustomByteEnum.values)
+    checkCodec(Ciris.enumConfigCodec(CustomCharEnum), CustomCharEnum.values)
+    checkCodec(Ciris.enumConfigCodec(CustomIntEnum), CustomIntEnum.values)
+    checkCodec(Ciris.enumConfigCodec(CustomLongEnum), CustomLongEnum.values)
+    checkCodec(Ciris.enumConfigCodec(CustomShortEnum), CustomShortEnum.values)
+    checkCodec(Ciris.enumConfigCodec(CustomStringEnum), CustomStringEnum.values)
+  }
+
   test("byteEnum.success") {
     val gen = Gen.oneOf(CustomByteEnum.values)
     PropF.forAllF(gen) { entry =>

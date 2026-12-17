@@ -11,7 +11,7 @@ import cats.FlatMap
 import cats.effect.IO
 import cats.effect.kernel.Resource
 import cats.syntax.all._
-import ciris.ConfigNode.{Alt, As, Cases, Constant, Default, Dynamic, Failed, Key, Mapped}
+import ciris.ConfigNode.{Alt, As, Cases, Constant, Default, Dynamic, Failed, IMap, Key, Mapped}
 import ciris.ConfigNode.{Optional, Or, Product, Select, Tupled, Unknown}
 import munit.FunSuite
 
@@ -26,6 +26,14 @@ final class ConfigNodeSpec extends FunSuite {
 
   def par[A](value: ConfigValue[Effect, A]): ConfigValue.Par[Effect, A] =
     ConfigValue.Par[Effect, A](value)
+
+  val inverse: String => String = _.trim
+
+  def checkIMap(node: ConfigNode, value: Any, expected: (Any, ConfigNode)): Unit =
+    node match {
+      case IMap(inverse, node) => assertEquals((inverse(value), node), expected)
+      case node                => fail(s"Expected IMap, got $node")
+    }
 
   test("ConfigValue.async") {
     val value = ConfigValue.async[IO, String] { callback =>
@@ -139,6 +147,11 @@ final class ConfigNodeSpec extends FunSuite {
     assertEquals(loaded.evalMap(IO.pure).node, Mapped(Key(key, None)))
   }
 
+  test("ConfigValue#evalImap") {
+    val value = loaded.evalImap(IO.pure)(inverse)
+    assertEquals(value.node, ConfigNode.imap(inverse, Key(key, None)))
+  }
+
   test("ConfigValue#evalTap") {
     assertEquals(loaded.evalTap(_ => IO.unit).node, Key(key, None))
   }
@@ -156,6 +169,10 @@ final class ConfigNodeSpec extends FunSuite {
     val condition = As(ConfigDecoder.stringBooleanConfigDecoder, Key(key, None))
     val expected = Cases(condition, List((true, Key(key2, None)), (false, Key(key3, None))))
     assertEquals(value.node, expected)
+  }
+
+  test("ConfigValue#imap") {
+    assertEquals(loaded.imap(identity)(inverse).node, ConfigNode.imap(inverse, Key(key, None)))
   }
 
   test("ConfigValue#map") {
@@ -235,6 +252,16 @@ final class ConfigNodeSpec extends FunSuite {
     assertEquals(value.node, expected)
   }
 
+  test("FlatMap.imap") {
+    val value = FlatMap[ConfigValue[Effect, *]].imap(loaded)(identity)(inverse)
+    assertEquals(value.node, ConfigNode.imap(inverse, Key(key, None)))
+  }
+
+  test("FlatMap.imapN") {
+    val value = (loaded, loaded2).imapN(_ ++ _)(s => (s, s))
+    checkIMap(value.node, "a", (("a", "a"), Tupled(Key(key, None), Key(key2, None))))
+  }
+
   test("FlatMap.map2") {
     val value = loaded.map2(loaded2)(_ ++ _)
     assertEquals(value.node, Mapped(Tupled(Key(key, None), Key(key2, None))))
@@ -276,6 +303,22 @@ final class ConfigNodeSpec extends FunSuite {
   test("Par.product") {
     val value = Apply[ConfigValue.Par[Effect, *]].product(par(loaded), par(loaded2))
     assertEquals(value.unwrap.node, Tupled(Key(key, None), Key(key2, None)))
+  }
+
+  test("Par.imap") {
+    val value = Apply[ConfigValue.Par[Effect, *]].imap(par(loaded))(identity)(inverse)
+    assertEquals(value.unwrap.node, ConfigNode.imap(inverse, Key(key, None)))
+  }
+
+  test("Par.parImapN") {
+    val value = (loaded, loaded2).parImapN(_ ++ _)(s => (s, s))
+    checkIMap(value.node, "a", (("a", "a"), Tupled(Key(key, None), Key(key2, None))))
+  }
+
+  test("Par.parImapN.3") {
+    val value = (loaded, loaded2, loaded3).parImapN(_ ++ _ ++ _)(s => (s, s, s))
+    val expected = Tupled(Key(key, None), Tupled(Key(key2, None), Key(key3, None)))
+    checkIMap(value.node, "a", (("a", ("a", "a")), expected))
   }
 
   test("Par.parMapN") {

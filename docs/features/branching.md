@@ -15,11 +15,16 @@ enum Environment {
   case Local, Production
 }
 
-given ConfigDecoder[String, Environment] =
-  ConfigDecoder[String].collect("Environment") {
-    case "local"      => Environment.Local
-    case "production" => Environment.Production
-  }
+given ConfigCodec[String, Environment] =
+  ConfigDecoder[String]
+    .collect("Environment") {
+      case "local"      => Environment.Local
+      case "production" => Environment.Production
+    }
+    .withEncoder {
+      case Environment.Local      => "local"
+      case Environment.Production => "production"
+    }
 
 val apiPort: ConfigValue[Effect, Int] =
   env("APP_ENV").as[Environment].cases(Environment.values) {
@@ -28,7 +33,7 @@ val apiPort: ConfigValue[Effect, Int] =
   }
 ```
 
-Like `flatMap`, `cases` loads values sequentially, without error accumulation. Values which are not listed are still loaded, but are left out of the description.
+Like `flatMap`, `cases` loads values sequentially, without error accumulation. Values which are not listed are still loaded, but are left out of the description. Since the instance is a codec, the values are described as they would be configured, as explained for [codecs](decoding.md#codecs).
 
 ## Conditions
 
