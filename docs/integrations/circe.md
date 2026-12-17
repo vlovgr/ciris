@@ -17,7 +17,7 @@ If you are using Scala.js or Scala Native, make sure to replace `%%` with `%%%` 
 ```scala mdoc
 import ciris.*
 import ciris.circe.*
-import io.circe.Decoder
+import io.circe.{Decoder, Encoder}
 
 case class SerialNumber(value: String)
 
@@ -25,9 +25,14 @@ object SerialNumber {
   given Decoder[SerialNumber] =
     Decoder[String].map(apply)
 
-  given ConfigDecoder[String, SerialNumber] =
-    circeConfigDecoder("SerialNumber")
+  given Encoder[SerialNumber] =
+    Encoder[String].contramap(_.value)
+
+  given ConfigCodec[String, SerialNumber] =
+    circeConfigCodec("SerialNumber")
 }
 
 env("SERIAL").as[SerialNumber]
 ```
+
+Using `circeConfigCodec`, defaults are described as JSON, for example in [documentation](../features/documentation.md). Without an `Encoder`, we can use `circeConfigDecoder` instead. For more details, see the page on [codecs](../features/decoding.md#codecs).

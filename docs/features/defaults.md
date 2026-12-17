@@ -31,6 +31,22 @@ final case class ApiConfig(port: Int, timeout: Option[Duration])
 }
 ```
 
+When describing the configuration, for example in [documentation](documentation.md), a default for a composition is shown as a whole, since it cannot be split. Using `parImapN` with the inverse function, the default is split into a default for each value.
+
+```scala mdoc:silent
+val apiConfig: ConfigValue[Effect, ApiConfig] =
+  (
+    env("API_PORT").as[Int],
+    env("API_TIMEOUT").as[Duration].option
+  ).parImapN(ApiConfig.apply)(config => (config.port, config.timeout)).default {
+    ApiConfig(3000, 20.seconds.some)
+  }
+```
+
+```scala mdoc:passthrough
+println(apiConfig.fields.renderMarkdown)
+```
+
 ## Fallbacks
 
 When using a fallback with `or`, defaults in the fallback will override earlier defaults.

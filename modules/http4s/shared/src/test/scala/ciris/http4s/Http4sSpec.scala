@@ -17,6 +17,24 @@ import org.http4s.Uri
 import org.http4s.headers.Origin
 
 final class Http4sSpec extends CatsEffectSuite {
+  def checkCodec[A](a: A)(implicit decoder: ConfigDecoder[String, A]): Unit = {
+    val codec = decoder.asInstanceOf[ConfigCodec[String, A]]
+    assertEquals(codec.decode(None, codec.encode(a)), Right(a))
+  }
+
+  test("codecs") {
+    checkCodec[Host](host"localhost")
+    checkCodec[Host](ip"0.0.0.0")
+    checkCodec[Host](ip"::1")
+    checkCodec[Hostname](host"cir.is")
+    checkCodec[IpAddress](ip"192.168.0.1")
+    checkCodec[IpAddress](ip"2001:db8::1")
+    checkCodec[Port](port"8080")
+    checkCodec[Uri](uri"https://cir.is:8080/path?query=value#fragment")
+    checkCodec[Origin](Origin.parse("https://cir.is:443 http://github.com").toOption.get)
+    checkCodec[Origin](Origin.Null)
+  }
+
   test("hostConfigDecoder.error") {
     default("").as[Host].attempt[IO].map(_.isLeft).assert
   }

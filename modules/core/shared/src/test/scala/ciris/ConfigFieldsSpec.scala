@@ -7,6 +7,7 @@
 package ciris
 
 import cats.syntax.all._
+import ciris.ConfigFieldsSpec.{ApiConfig, Port}
 import munit.FunSuite
 import scala.concurrent.duration._
 
@@ -112,6 +113,32 @@ final class ConfigFieldsSpec extends FunSuite {
     )
   }
 
+  test("cases.encoded") {
+    val lowercase =
+      ConfigCodec[String].imapOption("Environment") { s =>
+        environments.find(_.toString.toLowerCase == s)
+      }(_.toString.toLowerCase)
+
+    val value =
+      env("APP_ENV").as(lowercase).cases(environments) {
+        case Local | Testing => ConfigValue.default(9000)
+        case Production      => env("API_PORT").as[Int]
+      }
+
+    checkMarkdown(
+      value,
+      """|| Key                          | Type          | Required |
+         || ---------------------------- | ------------- | -------- |
+         || Environment variable APP_ENV | `Environment` | Yes      |
+         |
+         |**When environment variable APP_ENV is production**
+         |
+         || Key                           | Type  | Required |
+         || ----------------------------- | ----- | -------- |
+         || Environment variable API_PORT | `Int` | Yes      |"""
+    )
+  }
+
   test("cases.unspecified") {
     assert(!env("APP_ENV").cases(Nil)(_ => env("API_PORT")).fields.complete)
   }
@@ -197,6 +224,85 @@ final class ConfigFieldsSpec extends FunSuite {
     assertEquals(fields.map(_.defaultKeys), List(List(port, host), List(port, host)))
   }
 
+  test("default.base64") {
+    checkMarkdown(
+      env("A").base64.default("hello"),
+      """|| Key                    | Type     | Default    |
+         || ---------------------- | -------- | ---------- |
+         || Environment variable A | `Base64` | `aGVsbG8=` |"""
+    )
+  }
+
+  test("default.encoded") {
+    checkMarkdown(
+      env("API_TIMEOUT").as[Duration].default(Duration.Inf),
+      """|| Key                              | Type       | Default |
+         || -------------------------------- | ---------- | ------- |
+         || Environment variable API_TIMEOUT | `Duration` | `Inf`   |"""
+    )
+  }
+
+  test("default.encoded.missing") {
+    val port = env("API_PORT").as[Int].as(ConfigDecoder[Int].map(Port(_))).default(Port(9000))
+
+    checkMarkdown(
+      port,
+      """|| Key                           | Type  | Default      |
+         || ----------------------------- | ----- | ------------ |
+         || Environment variable API_PORT | `Int` | `Port(9000)` |"""
+    )
+  }
+
+  test("default.imap") {
+    checkMarkdown(
+      env("API_PORT").as[Int].imap(Port(_))(_.value).default(Port(9000)),
+      """|| Key                           | Type  | Default |
+         || ----------------------------- | ----- | ------- |
+         || Environment variable API_PORT | `Int` | `9000`  |"""
+    )
+  }
+
+  test("default.parImapN") {
+    val value =
+      (env("API_PORT").as[Int], env("API_TIMEOUT").as[FiniteDuration])
+        .parImapN(ApiConfig.apply)(config => (config.port, config.timeout))
+        .default(ApiConfig(3000, 20.seconds))
+
+    checkMarkdown(
+      value,
+      """|| Key                              | Type             | Default       |
+         || -------------------------------- | ---------------- | ------------- |
+         || Environment variable API_PORT    | `Int`            | `3000`¹       |
+         || Environment variable API_TIMEOUT | `FiniteDuration` | `20 seconds`¹ |
+         |
+         |¹ Only when environment variable API_PORT and environment variable API_TIMEOUT are missing."""
+    )
+  }
+
+  test("default.parImapN.3") {
+    val value =
+      (env("A"), env("B").as[Int].option, env("C").secret)
+        .parImapN((_, _, _))(identity)
+        .default(("a", Some(1), Secret("c")))
+
+    checkMarkdown(
+      value,
+      """|| Key                    | Type     | Default | Secret |
+         || ---------------------- | -------- | ------- | ------ |
+         || Environment variable A | `String` | `a`¹    |        |
+         || Environment variable B | `Int`    | `1`¹    |        |
+         || Environment variable C | `String` |         | Yes    |
+         |
+         |¹ Only when environment variable A, environment variable B and environment variable C are missing."""
+    )
+  }
+
+  test("default.tupled") {
+    val value = (env("A"), env("B"), env("C")).tupled.default(("a", "b", "c"))
+
+    assertEquals(value.fields.toList.map(_.defaultValue), List(Some("a"), Some("b"), Some("c")))
+  }
+
   test("duplicate") {
     checkMarkdown(
       (env("A"), env("A")).parMapN(_ ++ _),
@@ -258,6 +364,15 @@ final class ConfigFieldsSpec extends FunSuite {
       """|| Key                              | Type  | Default |
          || -------------------------------- | ----- | ------- |
          || Environment variable API_TIMEOUT | `Int` | `20`    |"""
+    )
+  }
+
+  test("option.default.imap") {
+    checkMarkdown(
+      env("API_PORT").as[Int].imap(Port(_))(_.value).option.default(Some(Port(9000))),
+      """|| Key                           | Type  | Default |
+         || ----------------------------- | ----- | ------- |
+         || Environment variable API_PORT | `Int` | `9000`  |"""
     )
   }
 
@@ -338,6 +453,20 @@ final class ConfigFieldsSpec extends FunSuite {
     )
   }
 
+  test("secret.default.decoder") {
+    val value = env("API_KEY").as[Secret[String]].default(Secret("key"))
+    assertEquals(value.fields.toList.map(_.defaultValue), List(Some(Secret("key").toString)))
+  }
+
+  test("secret.default.imap") {
+    checkMarkdown(
+      env("API_KEY").imap(_.trim)(_.trim).secret.default(Secret("key")),
+      """|| Key                          | Type     | Secret |
+         || ---------------------------- | -------- | ------ |
+         || Environment variable API_KEY | `String` | Yes    |"""
+    )
+  }
+
   test("select") {
     val value =
       env("PORT").map(_.asLeft[Int]).select(env("OFFSET").map(_ => (_: String) => 1))
@@ -385,6 +514,11 @@ final class ConfigFieldsSpec extends FunSuite {
 
   test("typeName.base64") {
     assertEquals(typeNames(env("A").base64), List(Some("Base64")))
+  }
+
+  test("typeName.imap") {
+    assertEquals(typeNames(env("A").as[Int].imap(Port(_))(_.value)), List(Some("Int")))
+    assertEquals(typeNames(env("A").imap(_.trim)(identity).as[Int]), List(Some("String")))
   }
 
   test("typeName.mapped") {
@@ -438,4 +572,10 @@ final class ConfigFieldsSpec extends FunSuite {
          || Environment variable A | `Environment` | Yes      |"""
     )
   }
+}
+
+object ConfigFieldsSpec {
+  final case class Port(value: Int)
+
+  final case class ApiConfig(port: Int, timeout: FiniteDuration)
 }

@@ -32,3 +32,27 @@ env("MAX_RETRIES").as[PosInt]
 ```
 
 The type name given to `mapOption` is used in error messages, and as the type in [documentation](documentation.md).
+
+## Codecs
+
+When describing a configuration, for example in [documentation](documentation.md), defaults are shown as they would be configured. This requires a @:api(ciris.ConfigCodec), which is a decoder that can also encode values. The decoders provided by the library are codecs, and using `imap`, `imapEither`, and `imapOption` on a codec, we specify the inverse function used for encoding.
+
+```scala mdoc:silent
+final case class Port(value: Int)
+
+object Port {
+  given ConfigCodec[String, Port] =
+    ConfigCodec[String, Int].imapOption("Port") { value =>
+      if (value >= 0 && value <= 65535) Some(Port(value)) else None
+    }(_.value)
+}
+
+val apiPort: ConfigValue[Effect, Port] =
+  env("API_PORT").as[Port].default(Port(9000))
+```
+
+```scala mdoc:passthrough
+println(apiPort.fields.renderMarkdown)
+```
+
+Since codecs are decoders, `as` works the same way. Using `withEncoder`, we can turn any decoder into a codec. For decoders that are not codecs, defaults are shown using `toString`, like `Port(9000)`.

@@ -189,4 +189,19 @@ trait Generators extends GeneratorsRuntimePlatform {
     implicit arb: Arbitrary[A => Either[ConfigError, B]]
   ): Arbitrary[ConfigDecoder[A, B]] =
     Arbitrary(configDecoderGen(arbitrary[A => Either[ConfigError, B]]))
+
+  def configCodecGen[A, B](
+    decode: Gen[A => Either[ConfigError, B]],
+    encode: Gen[B => A]
+  ): Gen[ConfigCodec[A, B]] =
+    for {
+      f <- decode
+      g <- encode
+    } yield ConfigCodec.lift(f)(g)
+
+  implicit def configCodecArbitrary[A, B](
+    implicit decode: Arbitrary[A => Either[ConfigError, B]],
+    encode: Arbitrary[B => A]
+  ): Arbitrary[ConfigCodec[A, B]] =
+    Arbitrary(configCodecGen(decode.arbitrary, encode.arbitrary))
 }

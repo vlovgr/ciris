@@ -11,5 +11,5 @@ import enumeratum.internal.TypeName
 
 trait CirisEnum[A <: EnumEntry] { this: Enum[A] =>
   implicit def cirisConfigDecoder(implicit typeName: TypeName[A]): ConfigDecoder[String, A] =
-    Ciris.enumConfigDecoder(this)
+    Ciris.enumConfigCodec(this)
 }

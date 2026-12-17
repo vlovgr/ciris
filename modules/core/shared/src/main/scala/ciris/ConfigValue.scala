@@ -256,6 +256,13 @@ sealed abstract class ConfigValue[+F[_], A] {
     }
 
   /**
+    * Returns a new [[ConfigValue]] which applies the specified effectful
+    * function on the value, with an inverse for describing defaults.
+    */
+  final def evalImap[G[x] >: F[x], B](f: A => G[B])(g: B => A): ConfigValue[G, B] =
+    ConfigValue.withNode(ConfigNode.imap(g, self.node))(evalMap(f))
+
+  /**
     * Return a new [[ConfigValue]] which applies the specified effectful function on the value, and discards the result
     */
   final def evalTap[G[x] >: F[x], B](f: A => G[B]): ConfigValue[G, A] =
@@ -348,6 +355,13 @@ sealed abstract class ConfigValue[+F[_], A] {
     ) {
       self.flatMap[G, B](a => if (ev(a)) ifTrue else ifFalse)
     }
+
+  /**
+    * Returns a new [[ConfigValue]] which applies the specified
+    * function on the value, with an inverse for describing defaults.
+    */
+  final def imap[B](f: A => B)(g: B => A): ConfigValue[F, B] =
+    transformWith(ConfigNode.imap(g, self.node))(_.map(f))
 
   /**
     * Returns an effect of the specified type which loads
@@ -561,8 +575,11 @@ sealed abstract class ConfigValue[+F[_], A] {
   *
   * @groupname Newtypes Newtypes
   * @groupprio Newtypes 2
+  *
+  * @groupname Syntax Syntax
+  * @groupprio Syntax 3
   */
-object ConfigValue {
+object ConfigValue extends ConfigValueTupleSyntax {
 
   /**
     * Returns a new [[ConfigValue]] which loads a configuration
@@ -801,6 +818,11 @@ object ConfigValue {
       )(ifTrue: => ConfigValue[F, B], ifFalse: => ConfigValue[F, B]): ConfigValue[F, B] =
         fa.ifS(ifTrue, ifFalse)
 
+      override final def imap[A, B](fa: ConfigValue[F, A])(f: A => B)(
+        g: B => A
+      ): ConfigValue[F, B] =
+        fa.imap(f)(g)
+
       override final def map2[A, B, Z](
         fa: ConfigValue[F, A],
         fb: ConfigValue[F, B]
@@ -877,6 +899,9 @@ object ConfigValue {
               "ConfigValue$" + System.identityHashCode(this)
           }
         }
+
+      override final def imap[A, B](pa: Par[F, A])(f: A => B)(g: B => A): Par[F, B] =
+        Par(pa.unwrap.imap(f)(g))
 
       override final def map[A, B](pa: Par[F, A])(f: A => B): Par[F, B] =
         Par(pa.unwrap.map(f))

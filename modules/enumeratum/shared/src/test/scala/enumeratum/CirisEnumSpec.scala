@@ -39,6 +39,16 @@ final class CirisEnumSpec extends CatsEffectSuite with ScalaCheckEffectSuite {
     }
   }
 
+  test("enum.codec") {
+    val codec = Ciris.enumConfigCodec(Suit)
+    Suit.values.foreach { entry =>
+      assertEquals(codec.encode(entry), entry.entryName)
+      assertEquals(codec.decode(None, codec.encode(entry)), Right(entry))
+      val encoded = env("A").as[Suit].default(entry).fields.toList.flatMap(_.defaultValue)
+      assertEquals(encoded, List(entry.entryName))
+    }
+  }
+
   test("enum.typeName") {
     val fields = env("A").as[Suit].fields
     assertEquals(fields.toList.map(_.typeName), List(Some("enumeratum.CirisEnumSpec.Suit")))

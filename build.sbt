@@ -88,6 +88,9 @@ lazy val core = crossProject(JSPlatform, JVMPlatform, NativePlatform)
       "org.typelevel" %%% "cats-kernel" % catsVersion
     ),
     moduleSettings,
+    Compile / sourceGenerators += Def.task {
+      Boilerplate.generate((Compile / sourceManaged).value)
+    }.taskValue,
     scalacOptions ++= {
       if (scalaVersion.value.startsWith("2.13")) Seq("-Wconf:cat=lint-overload&msg=mistake:s")
       else Seq()

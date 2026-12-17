@@ -105,4 +105,28 @@ final class ConfigValueLawsSpec extends DisciplineSuite with Generators {
         x.ifS(t, e) <-> x.flatMap(if (_) t else e)
     }
   }
+
+  property("ConfigValue.imap.map consistency") {
+    forAll { (x: ConfigValue[IO, String], f: String => String, g: String => String) =>
+      x.imap(f)(g) <-> x.map(f)
+    }
+  }
+
+  property("ConfigValue.evalImap.evalMap consistency") {
+    forAll { (x: ConfigValue[IO, String], f: String => String, g: String => String) =>
+      x.evalImap(s => IO.pure(f(s)))(g) <-> x.evalMap(s => IO.pure(f(s)))
+    }
+  }
+
+  property("ConfigValue.parImapN.parMapN consistency") {
+    forAll { (x: ConfigValue[IO, String], y: ConfigValue[IO, String]) =>
+      (x, y).parImapN(_ ++ _)(s => (s, s)) <-> (x, y).parMapN(_ ++ _)
+    }
+  }
+
+  property("ConfigValue.parImapN.3.parMapN consistency") {
+    forAll { (x: ConfigValue[IO, String], y: ConfigValue[IO, String], z: ConfigValue[IO, String]) =>
+      (x, y, z).parImapN(_ ++ _ ++ _)(s => (s, s, s)) <-> (x, y, z).parMapN(_ ++ _ ++ _)
+    }
+  }
 }

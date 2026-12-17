@@ -7,12 +7,17 @@
 package ciris.circe
 
 import cats.syntax.all._
-import ciris.{ConfigDecoder, ConfigError}
-import io.circe.{Decoder, Json}
+import ciris.{ConfigCodec, ConfigDecoder, ConfigError}
+import io.circe.{Decoder, Encoder, Json}
 import io.circe.{DecodingFailure, ParsingFailure}
 import io.circe.yaml.parser.parse
 
 package object yaml {
+  final def circeYamlConfigCodec[A](
+    typeName: String
+  )(implicit decoder: Decoder[A], encoder: Encoder[A]): ConfigCodec[String, A] =
+    circeYamlConfigDecoder[A](typeName).withEncoder(encoder(_).noSpaces)
+
   final def circeYamlConfigDecoder[A](
     typeName: String
   )(implicit decoder: Decoder[A]): ConfigDecoder[String, A] =
@@ -76,5 +81,5 @@ package object yaml {
     })
 
   implicit final val yamlConfigDecoder: ConfigDecoder[String, Json] =
-    circeYamlConfigDecoder("Yaml")
+    circeYamlConfigCodec[Json]("Yaml")
 }

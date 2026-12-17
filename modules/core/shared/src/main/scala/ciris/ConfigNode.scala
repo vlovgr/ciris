@@ -60,6 +60,11 @@ private[ciris] object ConfigNode {
   final case class Mapped(node: ConfigNode) extends ConfigNode
 
   /**
+    * Value transformed using a function with the specified inverse.
+    */
+  final case class IMap(inverse: Any => Any, node: ConfigNode) extends ConfigNode
+
+  /**
     * Value which uses later alternatives if earlier are missing.
     */
   final case class Or(nodes: List[ConfigNode]) extends ConfigNode
@@ -105,6 +110,9 @@ private[ciris] object ConfigNode {
 
     Alt(nodes(first) ++ nodes(second))
   }
+
+  def imap[A, B](inverse: B => A, node: ConfigNode): ConfigNode =
+    IMap(inverse.asInstanceOf[Any => Any], node)
 
   def or(first: ConfigNode, second: ConfigNode): ConfigNode = {
     def nodes(node: ConfigNode): List[ConfigNode] =

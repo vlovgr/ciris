@@ -15,7 +15,7 @@ libraryDependencies += "@ORGANIZATION@" %% "@CIRCE_YAML_MODULE_NAME@" % "@VERSIO
 ```scala mdoc
 import ciris.*
 import ciris.circe.yaml.*
-import io.circe.Decoder
+import io.circe.{Decoder, Encoder}
 
 case class SerialNumber(value: String)
 
@@ -23,9 +23,14 @@ object SerialNumber {
   given Decoder[SerialNumber] =
     Decoder[String].map(apply)
 
-  given ConfigDecoder[String, SerialNumber] =
-    circeYamlConfigDecoder("SerialNumber")
+  given Encoder[SerialNumber] =
+    Encoder[String].contramap(_.value)
+
+  given ConfigCodec[String, SerialNumber] =
+    circeYamlConfigCodec("SerialNumber")
 }
 
 env("SERIAL").as[SerialNumber]
 ```
+
+Using `circeYamlConfigCodec`, defaults are described as JSON, which is also valid YAML, for example in [documentation](../features/documentation.md). Without an `Encoder`, we can use `circeYamlConfigDecoder` instead. For more details, see the page on [codecs](../features/decoding.md#codecs).
