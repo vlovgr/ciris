@@ -26,15 +26,25 @@ sealed abstract class ConfigCondition {
     */
   def description: String
 
-  private[ciris] def markdown: String
+  /**
+    * Returns a description of the condition as markdown,
+    * with names and values as code spans.
+    */
+  def markdown: String
 }
 
 private[ciris] object ConfigCondition {
+
+  /**
+    * Condition which holds when all keys of any
+    * of the `missing` groups are missing.
+    */
   final case class ConfigConditionImpl(
     keys: List[ConfigKey],
     values: List[String],
     description: String,
-    markdown: String
+    markdown: String,
+    missing: List[List[ConfigKey]]
   ) extends ConfigCondition {
     override final def toString: String =
       s"ConfigCondition($description)"

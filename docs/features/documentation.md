@@ -56,7 +56,7 @@ Each field lists the keys in the order they are tried, the type, the default, an
 
 Configurations from `cases`, `ifS`, `whenS`, and `select` are rendered as separate tables, with the conditions for when they are used. Branches without keys, like `default(9000)` above, are left out, since there is nothing to configure.
 
-Defaults for a combination of values get a footnote, since they are only used when all values are missing, or with `alt`, when any of them is missing. Using `parImapN`, the default is split into a default for each value, as explained for [defaults](defaults.md#compositions).
+Defaults for a combination of values are shown in footnotes, since they are only used when all values are missing, or with `alt`, when any of them is missing. Using `parImapN`, the default is split into a default for each value, as explained for [defaults](defaults.md#compositions). When a value has its own default, it is listed before the split default.
 
 ## Descriptions
 
@@ -102,6 +102,36 @@ Using `renderProperties`, we render the system properties as a properties file.
 ````scala mdoc:passthrough
 println(s"```\n${described.fields.renderProperties}\n```")
 ````
+
+## Custom Renderers
+
+Using `toList`, we get the fields as @:api(ciris.ConfigField)s, which we can render in other formats. Following is an example rendering the fields as a list.
+
+```scala mdoc:silent
+def renderKey(key: ConfigKey): String =
+  key match {
+    case ConfigKey.Named(prefix, name, suffix) =>
+      List(prefix, s"`$name`", suffix).filter(_.nonEmpty).mkString(" ")
+    case key =>
+      key.description
+  }
+
+def renderList(fields: ConfigFields): String =
+  fields.toList
+    .map { field =>
+      val keys = field.keys.map(renderKey).mkString(" or ").capitalize
+      val required = if (field.optional) "" else " (required)"
+      val when = field.conditions.map(condition => s" when ${condition.markdown}")
+      s"- $keys$required${when.mkString}"
+    }
+    .mkString("\n")
+
+renderList(described.fields)
+```
+
+```scala mdoc:passthrough
+println(renderList(described.fields))
+```
 
 ## Completeness
 

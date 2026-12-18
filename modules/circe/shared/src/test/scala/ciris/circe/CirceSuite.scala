@@ -45,8 +45,8 @@ object CirceSuite extends SimpleIOSuite with Checkers {
     val json = Json.obj("port" -> 9000.asJson, "hosts" -> List("a", "b").asJson)
     val value = env("API").as[Json].default(json)
     expect.eql(
-      List(Some("""{"port":9000,"hosts":["a","b"]}""")),
-      value.fields.toList.map(_.defaultValue)
+      List("""{"port":9000,"hosts":["a","b"]}"""),
+      value.fields.toList.flatMap(_.defaults.flatMap(_.value))
     )
   }
 

@@ -94,11 +94,7 @@ object ConfigKey extends ConfigKeyRuntimePlatform {
     * @group Create
     */
   final def named(prefix: String, name: String, suffix: String): ConfigKey =
-    new Named(
-      if (prefix.isEmpty) prefix else s"$prefix ",
-      name,
-      if (suffix.isEmpty) suffix else s" $suffix"
-    )
+    new NamedKey(prefix, name, suffix)
 
   /**
     * Returns a new [[ConfigKey]] for the specified system property.
@@ -160,6 +156,20 @@ object ConfigKey extends ConfigKeyRuntimePlatform {
   }
 
   /**
+    * Extracts the prefix, name and suffix of keys
+    * created using `named`, `env` or `prop`.
+    *
+    * @group Create
+    */
+  object Named {
+    final def unapply(key: ConfigKey): Option[(String, String, String)] =
+      key match {
+        case key: NamedKey => Some((key.prefix, key.name, key.suffix))
+        case _             => None
+      }
+  }
+
+  /**
     * Extracts the name of keys created using `prop`.
     *
     * @group Create
@@ -172,13 +182,17 @@ object ConfigKey extends ConfigKeyRuntimePlatform {
       }
   }
 
-  private[ciris] sealed class Named(val prefix: String, val name: String, val suffix: String)
+  private sealed class NamedKey(val prefix: String, val name: String, val suffix: String)
       extends ConfigKey {
-    override final def description: String =
-      s"$prefix$name$suffix"
+    override final def description: String = {
+      val before = if (prefix.isEmpty) "" else s"$prefix "
+      val after = if (suffix.isEmpty) "" else s" $suffix"
+      s"$before$name$after"
+    }
   }
 
-  private final class EnvKey(variable: String) extends Named("environment variable ", variable, "")
+  private final class EnvKey(variable: String)
+      extends NamedKey("environment variable", variable, "")
 
-  private final class PropKey(property: String) extends Named("system property ", property, "")
+  private final class PropKey(property: String) extends NamedKey("system property", property, "")
 }
