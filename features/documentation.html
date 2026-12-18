@@ -208,6 +208,7 @@
     <li class="level1 nav-leaf"><a href="#rendering-markdown">Rendering Markdown</a></li>
     <li class="level1 nav-leaf"><a href="#descriptions">Descriptions</a></li>
     <li class="level1 nav-leaf"><a href="#configuration-files">Configuration Files</a></li>
+    <li class="level1 nav-leaf"><a href="#custom-renderers">Custom Renderers</a></li>
     <li class="level1 nav-leaf"><a href="#completeness">Completeness</a></li>
   </ul>
 
@@ -285,7 +286,7 @@
               <td>Environment variable <code>API_TIMEOUT</code></td>
               <td><code>Duration</code></td>
               <td><code>10 seconds</code></td>
-              <td></td>
+              <td>No</td>
               <td></td>
             </tr>
           </tbody>
@@ -309,7 +310,7 @@
         </table>
         <p>Each field lists the keys in the order they are tried, the type, the default, and whether the value is required or secret. Types come from decoders, like the name given to <code>mapOption</code>, and from sources. Defaults, and values in conditions, are shown as they would be configured, using <a href="decoding.html#codecs">codecs</a>. Defaults of secrets are redacted.</p>
         <p>Configurations from <code>cases</code>, <code>ifS</code>, <code>whenS</code>, and <code>select</code> are rendered as separate tables, with the conditions for when they are used. Branches without keys, like <code>default(9000)</code> above, are left out, since there is nothing to configure.</p>
-        <p>Defaults for a combination of values get a footnote, since they are only used when all values are missing, or with <code>alt</code>, when any of them is missing. Using <code>parImapN</code>, the default is split into a default for each value, as explained for <a href="defaults.html#compositions">defaults</a>.</p>
+        <p>Defaults for a combination of values are shown in footnotes, since they are only used when all values are missing, or with <code>alt</code>, when any of them is missing. Using <code>parImapN</code>, the default is split into a default for each value, as explained for <a href="defaults.html#compositions">defaults</a>. When a value has its own default, it is listed before the split default.</p>
         
         <h2 id="descriptions" class="section"><a class="anchor-link left" href="#descriptions"><i class="icofont-laika link">&#xef71;</i></a>Descriptions</h2>
         <p>Using <code>describe</code>, we can add descriptions to fields. A description on a combination of values is used for fields without a description, so a description closer to a key takes precedence.</p>
@@ -380,10 +381,38 @@ API_TIMEOUT=10 seconds
         <p>Using <code>renderProperties</code>, we render the system properties as a properties file.</p>
         <pre><code># api.key=</code></pre>
         
+        <h2 id="custom-renderers" class="section"><a class="anchor-link left" href="#custom-renderers"><i class="icofont-laika link">&#xef71;</i></a>Custom Renderers</h2>
+        <p>Using <code>toList</code>, we get the fields as <a class="api" href="../api/ciris/ConfigField.html">ConfigField</a>s, which we can render in other formats. Following is an example rendering the fields as a list.</p>
+        <pre><code class="nohighlight"><span class="keyword">def</span><span> </span><span class="declaration-name">renderKey</span><span>(</span><span class="identifier">key</span><span>: </span><span class="type-name">ConfigKey</span><span>): </span><span class="type-name">String</span><span> =
+  </span><span class="identifier">key</span><span> </span><span class="keyword">match</span><span> {
+    </span><span class="keyword">case</span><span> </span><span class="type-name">ConfigKey</span><span>.</span><span class="type-name">Named</span><span>(</span><span class="identifier">prefix</span><span>, </span><span class="identifier">name</span><span>, </span><span class="identifier">suffix</span><span>) =&gt;
+      </span><span class="type-name">List</span><span>(</span><span class="identifier">prefix</span><span>, </span><span class="string-literal">s&quot;`</span><span class="substitution">$name</span><span class="string-literal">`&quot;</span><span>, </span><span class="identifier">suffix</span><span>).</span><span class="identifier">filter</span><span>(</span><span class="identifier">_</span><span>.</span><span class="identifier">nonEmpty</span><span>).</span><span class="identifier">mkString</span><span>(</span><span class="string-literal">&quot; &quot;</span><span>)
+    </span><span class="keyword">case</span><span> </span><span class="identifier">key</span><span> =&gt;
+      </span><span class="identifier">key</span><span>.</span><span class="identifier">description</span><span>
+  }
+
+</span><span class="keyword">def</span><span> </span><span class="declaration-name">renderList</span><span>(</span><span class="identifier">fields</span><span>: </span><span class="type-name">ConfigFields</span><span>): </span><span class="type-name">String</span><span> =
+  </span><span class="identifier">fields</span><span>.</span><span class="identifier">toList</span><span>
+    .</span><span class="identifier">map</span><span> { </span><span class="identifier">field</span><span> =&gt;
+      </span><span class="keyword">val</span><span> </span><span class="identifier">keys</span><span> = </span><span class="identifier">field</span><span>.</span><span class="identifier">keys</span><span>.</span><span class="identifier">map</span><span>(</span><span class="identifier">renderKey</span><span>).</span><span class="identifier">mkString</span><span>(</span><span class="string-literal">&quot; or &quot;</span><span>).</span><span class="identifier">capitalize</span><span>
+      </span><span class="keyword">val</span><span> </span><span class="identifier">required</span><span> = </span><span class="keyword">if</span><span> (</span><span class="identifier">field</span><span>.</span><span class="identifier">optional</span><span>) </span><span class="string-literal">&quot;&quot;</span><span> </span><span class="keyword">else</span><span> </span><span class="string-literal">&quot; (required)&quot;</span><span>
+      </span><span class="keyword">val</span><span> </span><span class="identifier">when</span><span> = </span><span class="identifier">field</span><span>.</span><span class="identifier">conditions</span><span>.</span><span class="identifier">map</span><span>(</span><span class="identifier">condition</span><span> =&gt; </span><span class="string-literal">s&quot; when </span><span class="substitution">${condition.markdown}</span><span class="string-literal">&quot;</span><span>)
+      </span><span class="string-literal">s&quot;- </span><span class="substitution">$keys$required${when.mkString}</span><span class="string-literal">&quot;</span><span>
+    }
+    .</span><span class="identifier">mkString</span><span>(</span><span class="string-literal">&quot;</span><span class="escape-sequence">\n</span><span class="string-literal">&quot;</span><span>)
+
+</span><span class="identifier">renderList</span><span>(</span><span class="identifier">described</span><span>.</span><span class="identifier">fields</span><span>)</span></code></pre>
+        <ul>
+          <li>Environment variable <code>APP_ENV</code> (required)</li>
+          <li>Environment variable <code>API_PORT</code> (required) when environment variable <code>APP_ENV</code> is <code>production</code></li>
+          <li>Environment variable <code>API_KEY</code> or system property <code>api.key</code> (required)</li>
+          <li>Environment variable <code>API_TIMEOUT</code></li>
+        </ul>
+        
         <h2 id="completeness" class="section"><a class="anchor-link left" href="#completeness"><i class="icofont-laika link">&#xef71;</i></a>Completeness</h2>
         <p>When using <code>flatMap</code>, the configuration is only partially known before loading. Using <code>complete</code>, we can check that all fields are known, for example in a test.</p>
         <pre class="keep-together pdf epub"><code class="nohighlight"><span class="identifier">described</span><span>.</span><span class="identifier">fields</span><span>.</span><span class="identifier">complete</span><span>
-</span><span class="comment">// res7: Boolean = true</span></code></pre>
+</span><span class="comment">// res9: Boolean = true</span></code></pre>
 
         
 
