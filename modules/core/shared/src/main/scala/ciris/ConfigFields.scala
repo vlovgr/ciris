@@ -143,10 +143,10 @@ private[ciris] object ConfigFields {
         walk(node, context.copy(typeName = None, default = mapDefault(context)(inverse)))
 
       case ConfigNode.Or(nodes) =>
-        alternatives(nodes, context)
+        alternatives(nodes, context, skipPartial = false)
 
       case ConfigNode.Alt(nodes) =>
-        alternatives(nodes, context)
+        alternatives(nodes, context, skipPartial = true)
 
       case ConfigNode.Tupled(left, right) =>
         context.default match {
@@ -232,7 +232,11 @@ private[ciris] object ConfigFields {
     }
   }
 
-  private def alternatives(nodes: List[ConfigNode], context: Context): Walked = {
+  private def alternatives(
+    nodes: List[ConfigNode],
+    context: Context,
+    skipPartial: Boolean
+  ): Walked = {
     val constants = nodes.collect { case ConfigNode.Constant(value) => value }
     val others = nodes.filter {
       case ConfigNode.Constant(_) => false
@@ -241,7 +245,8 @@ private[ciris] object ConfigFields {
 
     (constants.lastOption, others) match {
       case (Some(value), _ :: _) =>
-        walk(ConfigNode.Default(value, ConfigNode.Or(others)), context)
+        val node = if (skipPartial) ConfigNode.Alt(others) else ConfigNode.Or(others)
+        walk(ConfigNode.Default(value, node), context)
 
       case (Some(_), Nil) =>
         Walked(Nil, complete = true)
@@ -257,23 +262,49 @@ private[ciris] object ConfigFields {
         if (single) {
           Walked(merge(walked.flatMap(_.fields), context).toList, complete)
         } else {
-          val (_, fields) =
-            others.zip(walked).foldLeft((List.empty[ConfigKey], List.empty[ConfigFieldImpl])) {
-              case ((missing, fields), (node, walked)) =>
-                val next =
-                  if (missing.isEmpty) walked.fields
-                  else withCondition(walked.fields, context, missingCondition(missing))
-                val combined = context.default.isEmpty && next.lengthCompare(1) > 0
-                (
-                  (missing ++ keysOf(node)).distinct,
-                  fields ++ (if (combined) next.map(_.copy(combinedAlternative = true)) else next)
-                )
+          val conditions =
+            if (skipPartial)
+              others.map(unloadedCondition).inits.toList.reverse.map(_.flatten.distinct)
+            else
+              others
+                .scanLeft(List.empty[ConfigKey])((keys, node) => (keys ++ keysOf(node)).distinct)
+                .map(keys => if (keys.isEmpty) Nil else List(missingCondition(keys)))
+
+          val fields =
+            conditions.zip(walked).flatMap { case (conditions, walked) =>
+              val next = withConditions(walked.fields, context, conditions)
+              val combined = context.default.isEmpty && next.lengthCompare(1) > 0
+              if (combined) next.map(_.copy(combinedAlternative = true)) else next
             }
 
           Walked(fields, complete)
         }
     }
   }
+
+  private def unloadedCondition(node: ConfigNode): Option[ConfigCondition] = {
+    val required =
+      walk(withoutDefault(node), Context.initial).fields.filterNot(_.optional).map(_.keys).distinct
+
+    if (required.nonEmpty) Some(anyMissingCondition(required))
+    else
+      keysOf(node) match {
+        case Nil  => None
+        case keys => Some(missingCondition(keys))
+      }
+  }
+
+  private def withoutDefault(node: ConfigNode): ConfigNode =
+    node match {
+      case ConfigNode.As(_, node)        => withoutDefault(node)
+      case ConfigNode.Default(_, node)   => withoutDefault(node)
+      case ConfigNode.Optional(node)     => withoutDefault(node)
+      case ConfigNode.Secret(node)       => withoutDefault(node)
+      case ConfigNode.Described(_, node) => withoutDefault(node)
+      case ConfigNode.Mapped(node)       => withoutDefault(node)
+      case ConfigNode.IMap(_, node)      => withoutDefault(node)
+      case node                          => node
+    }
 
   private def merge(fields: List[ConfigFieldImpl], context: Context): Option[ConfigFieldImpl] =
     if (fields.isEmpty) None
@@ -327,7 +358,8 @@ private[ciris] object ConfigFields {
         case groups            =>
           val keys = keysOf(condition)
           groups.flatMap { case (values, fields) =>
-            withCondition(fields, context, valueCondition(keys, values.map(label(condition, _))))
+            val labels = values.map(label(condition, _))
+            withConditions(fields, context, List(valueCondition(keys, labels)))
           }
       }
 
@@ -347,21 +379,22 @@ private[ciris] object ConfigFields {
     val walkedCondition = walk(condition, context)
     val walkedLeft = walk(whenLeft, context)
     val selected = selectedCondition(keysOf(condition))
-    val fields = walkedCondition.fields ++ withCondition(walkedLeft.fields, context, selected)
+    val fields =
+      walkedCondition.fields ++ withConditions(walkedLeft.fields, context, List(selected))
     Walked(fields, walkedCondition.complete && walkedLeft.complete)
   }
 
   private def combine(walked: List[Walked]): Walked =
     Walked(walked.flatMap(_.fields), walked.forall(_.complete))
 
-  private def withCondition(
+  private def withConditions(
     fields: List[ConfigFieldImpl],
     context: Context,
-    condition: ConfigCondition
+    conditions: List[ConfigCondition]
   ): List[ConfigFieldImpl] = {
     val inner = context.conditions.length
     fields.map { field =>
-      field.copy(conditions = context.conditions ++ (condition :: field.conditions.drop(inner)))
+      field.copy(conditions = context.conditions ++ conditions ++ field.conditions.drop(inner))
     }
   }
 
@@ -398,6 +431,16 @@ private[ciris] object ConfigFields {
   private def missingCondition(keys: List[ConfigKey]): ConfigCondition =
     condition(keys, Nil)(missing(keys, _))
 
+  private def anyMissingCondition(groups: List[List[ConfigKey]]): ConfigCondition = {
+    val keys = groups.flatten.distinct
+    condition(keys, Nil) { format =>
+      val description =
+        if (groups.forall(_.lengthCompare(1) == 0)) s"${describe(keys, format, "or")} is missing"
+        else join(groups.map(missing(_, format)), "or")
+      if (groups.lengthCompare(1) > 0) s"either $description" else description
+    }
+  }
+
   private def selectedCondition(keys: List[ConfigKey]): ConfigCondition =
     condition(keys, Nil)(format => s"selected by ${subject(keys, format)}")
 
@@ -408,20 +451,23 @@ private[ciris] object ConfigFields {
 
   private def missing(keys: List[ConfigKey], format: Format): String = {
     val verb = if (keys.lengthCompare(1) == 0) "is" else "are"
-    s"${describe(keys, format)} $verb missing"
+    s"${describe(keys, format, "and")} $verb missing"
   }
 
   private def subject(keys: List[ConfigKey], format: Format): String =
     keys match {
       case Nil      => "the value"
-      case _ :: Nil => describe(keys, format)
-      case keys     => s"the value of ${describe(keys, format)}"
+      case _ :: Nil => describe(keys, format, "and")
+      case keys     => s"the value of ${describe(keys, format, "and")}"
     }
 
-  private def describe(keys: List[ConfigKey], format: Format): String =
-    keys.map(key => uncapitalize(format.key(key))) match {
-      case init :+ last if init.nonEmpty => s"${init.mkString(", ")} and $last"
-      case descriptions                  => descriptions.mkString
+  private def describe(keys: List[ConfigKey], format: Format, conjunction: String): String =
+    join(keys.map(key => uncapitalize(format.key(key))), conjunction)
+
+  private def join(parts: List[String], conjunction: String): String =
+    parts match {
+      case init :+ last if init.nonEmpty => s"${init.mkString(", ")} $conjunction $last"
+      case parts                         => parts.mkString
     }
 
   private final case class Format(key: ConfigKey => String, value: String => String)

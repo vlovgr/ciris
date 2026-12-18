@@ -43,6 +43,88 @@ object ConfigFieldsSuite extends FunSuite {
     )
   }
 
+  test("alt.chain") {
+    val value =
+      (env("A").default("a"), env("B")).parTupled
+        .alt((env("C"), env("D")).parTupled)
+        .alt(env("E").map(e => (e, e)))
+
+    checkMarkdown(
+      value,
+      """|| Key                      | Type     | Default | Required |
+         || ------------------------ | -------- | ------- | -------- |
+         || Environment variable `A` | `String` | `a`     |          |
+         || Environment variable `B` | `String` |         | Yes      |
+         |
+         |When environment variable `B` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `C` | `String` | Yes      |
+         || Environment variable `D` | `String` | Yes      |
+         |
+         |When environment variable `B` is missing and either environment variable `C` or environment variable `D` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `E` | `String` | Yes      |"""
+    )
+  }
+
+  test("alt.composite") {
+    val value = (env("API_HOST"), env("API_PORT")).parMapN(_ ++ _).alt(env("API_URL"))
+
+    val markdown =
+      checkMarkdown(
+        value,
+        """|| Key                             | Type     | Required |
+           || ------------------------------- | -------- | -------- |
+           || Environment variable `API_HOST` | `String` | Yes      |
+           || Environment variable `API_PORT` | `String` | Yes      |
+           |
+           |When either environment variable `API_HOST` or environment variable `API_PORT` is missing:
+           |
+           || Key                            | Type     | Required |
+           || ------------------------------ | -------- | -------- |
+           || Environment variable `API_URL` | `String` | Yes      |"""
+      )
+
+    val keys = List(ConfigKey.env("API_HOST"), ConfigKey.env("API_PORT"))
+    val description =
+      "either environment variable API_HOST or environment variable API_PORT is missing"
+    val conditions = value.fields.toList.map(_.conditions.map(c => (c.keys, c.description)))
+    markdown and expect.eql(List(Nil, Nil, List((keys, description))), conditions)
+  }
+
+  test("alt.defaults") {
+    val alternative = (env("C"), env("D")).parTupled
+    val inner = (env("A").default("a"), env("B").default("b")).parTupled.alt(alternative)
+    val outer = (env("A"), env("B")).parTupled.default(("a", "b")).alt(alternative)
+
+    def conditions[A](value: ConfigValue[Effect, A]): List[List[String]] =
+      value.fields.toList.map(_.conditions.map(_.description))
+
+    val all = List("environment variable A and environment variable B are missing")
+    val any = List("either environment variable A or environment variable B is missing")
+    expect.eql(List(Nil, Nil, all, all), conditions(inner)) and
+      expect.eql(List(Nil, Nil, any, any), conditions(outer))
+  }
+
+  test("alt.nested") {
+    val value =
+      (env("A").or(prop("a")), env("B")).parTupled.alt((env("C"), env("D")).parTupled)
+
+    val missing =
+      List(
+        "either environment variable A and system property a are missing or environment variable B is missing"
+      )
+
+    expect.eql(
+      List(Nil, Nil, missing, missing),
+      value.fields.toList.map(_.conditions.map(_.description))
+    )
+  }
+
   test("capitalization") {
     val flag = ConfigValue.missing[Boolean](ConfigKey("Feature flag"))
     val region =
@@ -661,9 +743,8 @@ object ConfigFieldsSuite extends FunSuite {
   }
 
   test("renderEnvFile.alternatives") {
-    val value =
-      (env("A").default("a"), env("B")).parTupled
-        .or((env("C").default("c"), env("D").default("d")).parTupled)
+    val first = (env("A").default("a"), env("B")).parTupled
+    val second = (env("C").default("c"), env("D").default("d")).parTupled
 
     expect.eql(
       """|# A=
@@ -672,8 +753,17 @@ object ConfigFieldsSuite extends FunSuite {
          |# When environment variable A and environment variable B are missing:
          |# C=
          |# D=""".stripMargin,
-      value.fields.renderEnvFile
-    )
+      first.or(second).fields.renderEnvFile
+    ) and
+      expect.eql(
+        """|# A=
+           |# B=
+           |
+           |# When environment variable B is missing:
+           |# C=
+           |# D=""".stripMargin,
+        first.alt(second).fields.renderEnvFile
+      )
   }
 
   test("renderEnvFile.cases") {
