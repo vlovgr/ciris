@@ -72,7 +72,8 @@ private[ciris] object ConfigFields {
   private final case class Pending(
     value: Any,
     keys: List[ConfigKey],
-    conditions: List[ConfigCondition] = Nil
+    conditions: List[ConfigCondition] = Nil,
+    combined: Boolean = false
   )
 
   private final case class Rendered(text: String)
@@ -126,10 +127,10 @@ private[ciris] object ConfigFields {
       case ConfigNode.Optional(node) =>
         val default =
           context.default match {
-            case Some(pending @ Pending(Some(value), _, _)) => pending.copy(value = value)
-            case Some(pending @ Pending(None, _, _))        => pending.copy(value = Absent)
-            case Some(pending)                              => pending
-            case None                                       => Pending(Absent, keysOf(node))
+            case Some(pending @ Pending(Some(value), _, _, _)) => pending.copy(value = value)
+            case Some(pending @ Pending(None, _, _, _))        => pending.copy(value = Absent)
+            case Some(pending)                                 => pending
+            case None                                          => Pending(Absent, keysOf(node))
           }
         walk(node, context.copy(default = Some(default)))
 
@@ -153,10 +154,14 @@ private[ciris] object ConfigFields {
 
       case ConfigNode.Tupled(left, right) =>
         context.default match {
-          case Some(pending @ Pending((a, b), _, _)) =>
+          case Some(pending @ Pending((a, b), _, _, _)) =>
             val inner = context.copy(typeName = None)
             val conditions = splitConditions(List(left, right)).getOrElse(Nil)
-            val split = pending.copy(conditions = (pending.conditions ++ conditions).distinct)
+            val split =
+              pending.copy(
+                conditions = (pending.conditions ++ conditions).distinct,
+                combined = false
+              )
             combine(
               List(
                 part(left, inner, split.copy(value = a)),
@@ -198,7 +203,7 @@ private[ciris] object ConfigFields {
       value = if (secret) None else text(pending.value),
       redacted = secret && pending.value != Absent,
       encoded = !secret && encoded(pending.value),
-      combined = false,
+      combined = pending.combined,
       keys = pending.keys,
       conditions = pending.conditions
     )
@@ -272,7 +277,7 @@ private[ciris] object ConfigFields {
           case first :: rest =>
             val default =
               defaultOf(pending, walked.fields.exists(_.secret))
-                .copy(encoded = false, combined = sequential || rest.nonEmpty)
+                .copy(encoded = false, combined = pending.combined || sequential || rest.nonEmpty)
             val shared = default.copy(value = None, redacted = false)
             val grouped = first.copy(defaults = withDefault(first.defaults, default))
             val others =
@@ -314,12 +319,15 @@ private[ciris] object ConfigFields {
         Walked(Nil, complete = true)
 
       case (None, _) =>
-        val walked = others.map(walk(_, context))
-        val complete = walked.forall(_.complete)
+        val own = others.map(walk(_, context.copy(default = None)))
+        val complete = own.forall(_.complete)
 
-        if (single(walked, context)) {
+        if (single(own, context)) {
+          val walked = if (context.default.isEmpty) own else others.map(walk(_, context))
           Walked(merge(walked.flatMap(_.fields), context).toList, complete)
         } else {
+          val described = context.copy(default = context.default.map(_.copy(combined = true)))
+          val walked = if (context.default.isEmpty) own else others.map(walk(_, described))
           val conditions =
             if (skipPartial)
               others.map(unloadedCondition).inits.toList.reverse.map(_.flatten.distinct)
@@ -330,11 +338,13 @@ private[ciris] object ConfigFields {
 
           val last = walked.length - 1
           val fields =
-            conditions.zip(walked).zipWithIndex.flatMap { case ((when, alternative), index) =>
-              val next = withConditions(alternative.fields, context, when)
-              val combined = context.default.isEmpty && next.lengthCompare(1) > 0
-              val marked = if (combined) next.map(_.copy(combinedAlternative = true)) else next
-              if (index == last) marked else fallback(others(index), marked, skipPartial)
+            conditions.zip(walked.zip(own)).zipWithIndex.flatMap {
+              case ((when, (alternative, own)), index) =>
+                val next = withConditions(alternative.fields, context, when)
+                val combined = context.default.isEmpty && next.lengthCompare(1) > 0
+                val marked = if (combined) next.map(_.copy(combinedAlternative = true)) else next
+                if (index == last) marked
+                else fallback(others(index), marked, own.fields, skipPartial)
             }
 
           Walked(fields, complete)
@@ -345,6 +355,7 @@ private[ciris] object ConfigFields {
   private def fallback(
     node: ConfigNode,
     fields: List[ConfigFieldImpl],
+    own: List[ConfigFieldImpl],
     skipPartial: Boolean
   ): List[ConfigFieldImpl] = {
     val keys = keysOf(node)
@@ -358,9 +369,9 @@ private[ciris] object ConfigFields {
         conditions = if (skipPartial) unloadedCondition(node).toList else Nil
       )
 
-    fields.map { field =>
+    fields.zip(own).map { case (field, own) =>
       val missing = skipPartial || field.keys.exists(keys.contains)
-      if (field.optional || !missing) field else field.copy(defaults = List(default))
+      if (own.optional || !missing) field else field.copy(defaults = default :: field.defaults)
     }
   }
 
@@ -770,7 +781,7 @@ private[ciris] object ConfigFields {
             .mkString(", ")
         },
         "Required" -> fields.map { field =>
-          optionalWhen(field).flatMap(footnotes.get) match {
+          optionalWhen(field).flatMap(footnotes.get).sorted match {
             case _ if !field.optional => "Yes"
             case notes                => s"No${notes.map(superscript).mkString(",")}"
           }
