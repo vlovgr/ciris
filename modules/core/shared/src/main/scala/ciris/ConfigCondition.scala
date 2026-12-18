@@ -26,7 +26,11 @@ sealed abstract class ConfigCondition {
     */
   def description: String
 
-  private[ciris] def markdown: String
+  /**
+    * Returns a description of the condition as markdown,
+    * with names and values as code spans.
+    */
+  def markdown: String
 }
 
 private[ciris] object ConfigCondition {

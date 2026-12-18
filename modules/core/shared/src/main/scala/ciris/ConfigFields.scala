@@ -567,18 +567,18 @@ private[ciris] object ConfigFields {
 
     def kind(index: Int): Option[(String, String)] =
       all.lift(index).collect {
-        case key: ConfigKey.Named if key.prefix.nonEmpty => (key.prefix, key.suffix)
+        case ConfigKey.Named(prefix, _, suffix) if prefix.nonEmpty => (prefix, suffix)
       }
 
     all.indices.toList.map { index =>
       def same(other: Int): Boolean = kind(index).isDefined && kind(other) == kind(index)
 
       all(index) match {
-        case key: ConfigKey.Named =>
-          val prefix = if (same(index - 1)) "" else format.text(key.prefix)
-          val suffix = if (same(index + 1)) "" else format.text(key.suffix)
-          val part = prefix + format.code(key.name) + suffix
-          if (prefix.isEmpty) part else uncapitalize(part)
+        case ConfigKey.Named(prefix, name, suffix) =>
+          val before = if (prefix.isEmpty || same(index - 1)) "" else s"${format.text(prefix)} "
+          val after = if (suffix.isEmpty || same(index + 1)) "" else s" ${format.text(suffix)}"
+          val part = before + format.code(name) + after
+          if (before.isEmpty) part else uncapitalize(part)
         case key =>
           uncapitalize(format.text(key.description))
       }

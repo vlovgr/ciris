@@ -58,7 +58,7 @@ sealed abstract class ConfigField {
     * of values used as an alternative with `or` or `alt`,
     * when there is no default for the alternatives.
     */
-  private[ciris] def combinedAlternative: Boolean
+  def combinedAlternative: Boolean
 }
 
 private[ciris] object ConfigField {

@@ -88,6 +88,21 @@ object ConfigKeySuite extends SimpleIOSuite with Checkers with Discipline with G
       expect.eql(ConfigKey.named("prefix", "a", ""), ConfigKey.named("prefix", "a"))
   }
 
+  test("ConfigKey.Named") {
+    forall { (prefix: String, name: String, suffix: String) =>
+      val key = ConfigKey.named(prefix, name, suffix)
+      expect.eql(Option((prefix, name, suffix)), ConfigKey.Named.unapply(key))
+    }
+  }
+
+  pureTest("ConfigKey.Named.other") {
+    val variable = ConfigKey.Named.unapply(ConfigKey.env("A"))
+    val property = ConfigKey.Named.unapply(ConfigKey.prop("a"))
+    expect.eql(Option(("environment variable", "A", "")), variable) and
+      expect.eql(Option(("system property", "a", "")), property) and
+      expect.eql(None, ConfigKey.Named.unapply(ConfigKey("environment variable A")))
+  }
+
   test("ConfigKey.prop") {
     forall { (name: String) =>
       val description = ConfigKey.prop(name).description
