@@ -115,10 +115,8 @@ private[ciris] object ConfigFields {
 
       case ConfigNode.As(decoder, node) =>
         val typeName = context.typeName.orElse(decoder.typeName)
-        walk(
-          node,
-          context.copy(typeName = typeName, default = mapDefault(context)(encode(decoder, _)))
-        )
+        val decoded = context.copy(typeName = typeName, secret = context.secret || decoder.secret)
+        walk(node, decoded.copy(default = mapDefault(decoded)(encode(decoder, _))))
 
       case ConfigNode.Default(value, node) =>
         val default = context.default.orElse(Some(Pending(value, keysOf(node))))

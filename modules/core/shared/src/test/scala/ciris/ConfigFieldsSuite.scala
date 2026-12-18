@@ -1453,11 +1453,13 @@ object ConfigFieldsSuite extends FunSuite {
   }
 
   test("secret.default.decoder") {
-    val value = env("API_KEY").as[Secret[String]].default(Secret("key"))
-    expect.eql(
-      List(List(Secret("key").toString)),
-      value.fields.toList.map(_.defaults.flatMap(_.value))
-    )
+    val expected =
+      """|| Key                            | Type     | Default  | Required | Secret |
+         || ------------------------------ | -------- | -------- | -------- | ------ |
+         || Environment variable `API_KEY` | `String` | Redacted | No       | Yes    |"""
+
+    checkMarkdown(env("API_KEY").as[Secret[String]].default(Secret("key")), expected) and
+      checkMarkdown(env("API_KEY").as(ConfigDecoder[String].redacted).default("key"), expected)
   }
 
   test("secret.default.grouped") {
