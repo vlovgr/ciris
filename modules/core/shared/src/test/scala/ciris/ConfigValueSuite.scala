@@ -907,6 +907,13 @@ object ConfigValueSuite extends SimpleIOSuite with Checkers with Generators {
     )
   }
 
+  test("ConfigValue.parallel.(default2, loaded).parTupled") {
+    check(
+      (default2, loaded).parTupled,
+      loadedWith(loadedError, None, (defaultValue2, loadedValue))
+    )
+  }
+
   test("ConfigValue.parallel.(default, missing).parTupled") {
     check(
       (default, missing).parTupled,

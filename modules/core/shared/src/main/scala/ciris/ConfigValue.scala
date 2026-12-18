@@ -936,8 +936,10 @@ object ConfigValue extends ConfigValueTupleSyntax {
                   Default(e1.and(e2), ab.apply(a))
                 case (Default(_, _), failed @ Failed(_)) =>
                   failed
-                case (Default(_, ab), Loaded(e2, key, a)) =>
+                case (Default(ConfigError.Empty, ab), Loaded(e2, key, a)) =>
                   Loaded(e2, key, ab.apply(a))
+                case (Default(_, ab), Loaded(e2, _, a)) =>
+                  Loaded(e2, None, ab.apply(a))
 
                 case (failed @ Failed(_), Default(_, _)) =>
                   failed
