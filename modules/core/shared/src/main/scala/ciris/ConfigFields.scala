@@ -141,7 +141,7 @@ private[ciris] object ConfigFields {
         walk(node, context.copy(description = Some(description)))
 
       case ConfigNode.Mapped(node) =>
-        grouped(context, sequential = false)(walk(node, _))
+        grouped(context, combined = false)(walk(node, _))
 
       case ConfigNode.IMap(inverse, node) =>
         walk(node, context.copy(typeName = None, default = mapDefault(context)(inverse)))
@@ -152,11 +152,11 @@ private[ciris] object ConfigFields {
       case ConfigNode.Alt(nodes) =>
         alternatives(nodes, context, skipPartial = true)
 
-      case ConfigNode.Tupled(left, right) =>
+      case ConfigNode.Tupled(left, right, sequential) =>
         context.default match {
           case Some(pending @ Pending((a, b), _, _, _)) =>
             val inner = context.copy(typeName = None)
-            val conditions = splitConditions(List(left, right)).getOrElse(Nil)
+            val conditions = splitConditions(List(left, right), sequential).getOrElse(Nil)
             val split =
               pending.copy(
                 conditions = (pending.conditions ++ conditions).distinct,
@@ -169,22 +169,22 @@ private[ciris] object ConfigFields {
               )
             )
           case _ =>
-            grouped(context, sequential = false) { context =>
+            grouped(context, combined = false) { context =>
               combine(List(walk(left, context), walk(right, context)))
             }
         }
 
-      case ConfigNode.Product(nodes) =>
-        grouped(context, sequential = false)(context => combine(nodes.map(walk(_, context))))
+      case ConfigNode.Product(nodes, _) =>
+        grouped(context, combined = false)(context => combine(nodes.map(walk(_, context))))
 
       case ConfigNode.Select(condition, whenLeft) =>
-        grouped(context, sequential = true)(select(condition, whenLeft, _))
+        grouped(context, combined = true)(select(condition, whenLeft, _))
 
       case ConfigNode.Cases(condition, cases) =>
-        grouped(context, sequential = true)(this.cases(condition, cases, _))
+        grouped(context, combined = true)(this.cases(condition, cases, _))
 
       case ConfigNode.Dynamic(node) =>
-        grouped(context, sequential = true)(walk(node, _)).copy(complete = false)
+        grouped(context, combined = true)(walk(node, _)).copy(complete = false)
     }
 
   private def field(key: ConfigKey, context: Context): ConfigFieldImpl =
@@ -268,7 +268,7 @@ private[ciris] object ConfigFields {
       case _                        => Rendered(render(value))
     }
 
-  private def grouped(context: Context, sequential: Boolean)(f: Context => Walked): Walked = {
+  private def grouped(context: Context, combined: Boolean)(f: Context => Walked): Walked = {
     val inner = context.copy(typeName = None)
     context.default match {
       case Some(pending) =>
@@ -277,12 +277,12 @@ private[ciris] object ConfigFields {
           case first :: rest =>
             val default =
               defaultOf(pending, walked.fields.exists(_.secret))
-                .copy(encoded = false, combined = pending.combined || sequential || rest.nonEmpty)
+                .copy(encoded = false, combined = pending.combined || combined || rest.nonEmpty)
             val shared = default.copy(value = None, redacted = false)
             val grouped = first.copy(defaults = withDefault(first.defaults, default))
             val others =
               rest.map { field =>
-                if (!field.keys.exists(default.keys.contains)) field
+                if (!shares(default, field, context)) field
                 else field.copy(defaults = withDefault(field.defaults, shared))
               }
             walked.copy(fields = grouped :: others)
@@ -344,7 +344,7 @@ private[ciris] object ConfigFields {
                 val combined = context.default.isEmpty && next.lengthCompare(1) > 0
                 val marked = if (combined) next.map(_.copy(combinedAlternative = true)) else next
                 if (index == last) marked
-                else fallback(others(index), marked, own.fields, skipPartial)
+                else fallback(others(index), marked, own.fields, context, skipPartial)
             }
 
           Walked(fields, complete)
@@ -356,24 +356,34 @@ private[ciris] object ConfigFields {
     node: ConfigNode,
     fields: List[ConfigFieldImpl],
     own: List[ConfigFieldImpl],
+    context: Context,
     skipPartial: Boolean
   ): List[ConfigFieldImpl] = {
-    val keys = keysOf(node)
     val default =
       ConfigDefaultImpl(
         value = None,
         redacted = false,
         encoded = false,
         combined = fields.lengthCompare(1) > 0,
-        keys = keys,
+        keys = keysOf(node),
         conditions = if (skipPartial) unloadedCondition(node).toList else Nil
       )
 
     fields.zip(own).map { case (field, own) =>
-      val missing = skipPartial || field.keys.exists(keys.contains)
+      val missing = skipPartial || shares(default, own, context)
       if (own.optional || !missing) field else field.copy(defaults = default :: field.defaults)
     }
   }
+
+  private def shares(
+    default: ConfigDefaultImpl,
+    field: ConfigFieldImpl,
+    context: Context
+  ): Boolean =
+    field.keys.exists(default.keys.contains) ||
+      field.conditions.drop(context.conditions.length).forall { condition =>
+        missingGroups(condition).nonEmpty || !condition.keys.exists(default.keys.contains)
+      }
 
   private def withoutConstants(nodes: List[ConfigNode]): List[ConfigNode] =
     nodes.filter {
@@ -385,8 +395,12 @@ private[ciris] object ConfigFields {
     if (single(others.map(walk(_, Context.initial)), Context.initial)) Nil
     else others.flatMap(unloadedCondition).distinct
 
-  private def splitConditions(nodes: List[ConfigNode]): Option[List[ConfigCondition]] = {
-    val parts = nodes.map(node => (node, partConditions(node)))
+  private def splitConditions(
+    nodes: List[ConfigNode],
+    sequential: Boolean
+  ): Option[List[ConfigCondition]] = {
+    val loaded = if (sequential) untilRequired(nodes) else nodes
+    val parts = loaded.map(node => (node, partConditions(node)))
     if (parts.forall(_._2.isEmpty)) None
     else
       Some(parts.flatMap {
@@ -399,19 +413,25 @@ private[ciris] object ConfigFields {
       })
   }
 
+  private def untilRequired(nodes: List[ConfigNode]): List[ConfigNode] = {
+    val (optional, rest) = nodes.span(node => keysOf(node).isEmpty || defaulted(node))
+    optional ++ rest.take(1)
+  }
+
   private def partConditions(node: ConfigNode): Option[List[ConfigCondition]] =
     node match {
-      case ConfigNode.As(_, node)         => partConditions(node)
-      case ConfigNode.Default(_, node)    => partConditions(node)
-      case ConfigNode.Optional(node)      => partConditions(node)
-      case ConfigNode.Secret(node)        => partConditions(node)
-      case ConfigNode.Described(_, node)  => partConditions(node)
-      case ConfigNode.Mapped(node)        => partConditions(node)
-      case ConfigNode.IMap(_, node)       => partConditions(node)
-      case ConfigNode.Tupled(left, right) => splitConditions(List(left, right))
-      case ConfigNode.Product(nodes)      => splitConditions(nodes)
-      case ConfigNode.Or(nodes)           => splitConditions(withoutConstants(nodes))
-      case ConfigNode.Alt(nodes)          =>
+      case ConfigNode.As(_, node)                     => partConditions(node)
+      case ConfigNode.Default(_, node)                => partConditions(node)
+      case ConfigNode.Optional(node)                  => partConditions(node)
+      case ConfigNode.Secret(node)                    => partConditions(node)
+      case ConfigNode.Described(_, node)              => partConditions(node)
+      case ConfigNode.Mapped(node)                    => partConditions(node)
+      case ConfigNode.IMap(_, node)                   => partConditions(node)
+      case ConfigNode.Tupled(left, right, sequential) =>
+        splitConditions(List(left, right), sequential)
+      case ConfigNode.Product(nodes, sequential) => splitConditions(nodes, sequential)
+      case ConfigNode.Or(nodes)  => splitConditions(withoutConstants(nodes), sequential = false)
+      case ConfigNode.Alt(nodes) =>
         val others = withoutConstants(nodes)
         if (others.lengthCompare(nodes.length) == 0) None
         else Some(constantConditions(others)).filter(_.nonEmpty)
@@ -553,17 +573,21 @@ private[ciris] object ConfigFields {
         case ConfigNode.IMap(_, node)                   => go(node)
         case ConfigNode.Or(nodes)                       => nodes.flatMap(go)
         case ConfigNode.Alt(nodes)                      => nodes.flatMap(go)
-        case ConfigNode.Tupled(left, right)             => go(left) ++ go(right)
-        case ConfigNode.Product(nodes)                  => nodes.flatMap(go)
-        case ConfigNode.Select(condition, whenLeft)     => sequential(condition, List(whenLeft))
-        case ConfigNode.Cases(condition, cases)         => sequential(condition, cases.map(_._2))
-        case ConfigNode.Dynamic(node)                   => go(node)
+        case ConfigNode.Tupled(left, right, true)       => sequential(left, go(right))
+        case ConfigNode.Tupled(left, right, false)      => go(left) ++ go(right)
+        case ConfigNode.Product(nodes, true)            =>
+          nodes.foldRight(List.empty[ConfigKey])(sequential(_, _))
+        case ConfigNode.Product(nodes, false)       => nodes.flatMap(go)
+        case ConfigNode.Select(condition, whenLeft) => sequential(condition, go(whenLeft))
+        case ConfigNode.Cases(condition, cases)     =>
+          sequential(condition, cases.flatMap { case (_, node) => go(node) })
+        case ConfigNode.Dynamic(node) => go(node)
       }
 
-    def sequential(condition: ConfigNode, next: List[ConfigNode]): List[ConfigKey] = {
-      val keys = go(condition)
-      if (keys.nonEmpty && !defaulted(condition)) keys
-      else keys ++ next.flatMap(go)
+    def sequential(first: ConfigNode, next: => List[ConfigKey]): List[ConfigKey] = {
+      val keys = go(first)
+      if (keys.nonEmpty && !defaulted(first)) keys
+      else keys ++ next
     }
 
     go(node).distinct
@@ -581,11 +605,11 @@ private[ciris] object ConfigFields {
       case ConfigNode.IMap(_, node)                                      => defaulted(node)
       case ConfigNode.Or(nodes)                                          => nodes.exists(defaulted)
       case ConfigNode.Alt(nodes)                                         => nodes.exists(defaulted)
-      case ConfigNode.Tupled(left, right)  => defaulted(left) && defaulted(right)
-      case ConfigNode.Product(nodes)       => nodes.forall(defaulted)
-      case ConfigNode.Select(condition, _) => defaulted(condition)
-      case ConfigNode.Cases(condition, _)  => defaulted(condition)
-      case ConfigNode.Dynamic(node)        => defaulted(node)
+      case ConfigNode.Tupled(left, right, _) => defaulted(left) && defaulted(right)
+      case ConfigNode.Product(nodes, _)      => nodes.forall(defaulted)
+      case ConfigNode.Select(condition, _)   => defaulted(condition)
+      case ConfigNode.Cases(condition, _)    => defaulted(condition)
+      case ConfigNode.Dynamic(node)          => defaulted(node)
     }
 
   private def valueCondition(keys: List[ConfigKey], values: List[String]): ConfigCondition =
