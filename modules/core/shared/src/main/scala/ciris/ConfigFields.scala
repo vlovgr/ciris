@@ -772,7 +772,6 @@ private[ciris] object ConfigFields {
         "Required" -> fields.map { field =>
           optionalWhen(field).flatMap(footnotes.get) match {
             case _ if !field.optional => "Yes"
-            case Nil                  => ""
             case notes                => s"No${notes.map(superscript).mkString(",")}"
           }
         },
