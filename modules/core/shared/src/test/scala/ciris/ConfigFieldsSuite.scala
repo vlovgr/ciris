@@ -243,6 +243,75 @@ object ConfigFieldsSuite extends FunSuite {
     )
   }
 
+  test("default.alt") {
+    val default = ConfigValue.default(("a", "b"))
+    val first = (env("A"), env("B")).parTupled
+    val second = (env("C"), env("D")).parTupled
+
+    val single =
+      checkMarkdown(
+        env("A").alt(prop("b")).alt(ConfigValue.default("x")),
+        """|| Key                                             | Type     | Default |
+           || ----------------------------------------------- | -------- | ------- |
+           || Environment variable `A` or system property `b` | `String` | `x`     |"""
+      )
+
+    val combined =
+      checkMarkdown(
+        first.alt(default),
+        """|| Key                      | Type     | Default  |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | `(a,b)`¹ |
+           || Environment variable `B` | `String` |          |
+           |
+           |¹ Only when either environment variable `A` or `B` is missing."""
+      )
+
+    val outer =
+      checkMarkdown(
+        first.alt(default).default(("x", "y")),
+        """|| Key                      | Type     | Default  |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | `(x,y)`¹ |
+           || Environment variable `B` | `String` |          |
+           |
+           |¹ Only when either environment variable `A` or `B` is missing."""
+      )
+
+    val split =
+      checkMarkdown(
+        (env("A"), env("B")).parImapN((_, _))(identity).alt(default),
+        """|| Key                      | Type     | Default |
+           || ------------------------ | -------- | ------- |
+           || Environment variable `A` | `String` | `a`¹    |
+           || Environment variable `B` | `String` | `b`¹    |
+           |
+           |¹ Only when either environment variable `A` or `B` is missing."""
+      )
+
+    val chain =
+      checkMarkdown(
+        first.alt(second).alt(default),
+        """|| Key                      | Type     | Default  |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | `(a,b)`¹ |
+           || Environment variable `B` | `String` |          |
+           |
+           |¹ Only when either environment variable `A` or `B` is missing and either environment variable `C` or `D` is missing.
+           |
+           |When either environment variable `A` or `B` is missing:
+           |
+           || Key                      | Type     | Default  |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `C` | `String` | `(a,b)`² |
+           || Environment variable `D` | `String` |          |
+           |
+           |² Only when either environment variable `A` or `B` is missing and either environment variable `C` or `D` is missing."""
+      )
+
+    single and combined and outer and split and chain
+  }
+
   test("default.backtick") {
     checkMarkdown(
       env("A").default("a`b"),
