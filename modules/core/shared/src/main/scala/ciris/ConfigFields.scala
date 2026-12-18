@@ -83,7 +83,6 @@ private[ciris] object ConfigFields {
     description: Option[String],
     typeName: Option[String],
     default: Option[Pending],
-    optional: Boolean,
     secret: Boolean,
     conditions: List[ConfigCondition]
   )
@@ -94,7 +93,6 @@ private[ciris] object ConfigFields {
         description = None,
         typeName = None,
         default = None,
-        optional = false,
         secret = false,
         conditions = Nil
       )
@@ -133,7 +131,7 @@ private[ciris] object ConfigFields {
             case Some(pending)                              => pending
             case None                                       => Pending(Absent, keysOf(node))
           }
-        walk(node, context.copy(default = Some(default), optional = true))
+        walk(node, context.copy(default = Some(default)))
 
       case ConfigNode.Secret(node) =>
         walk(node, context.copy(secret = true))
@@ -142,7 +140,7 @@ private[ciris] object ConfigFields {
         walk(node, context.copy(description = Some(description)))
 
       case ConfigNode.Mapped(node) =>
-        grouped(context)(walk(node, _))
+        grouped(context, sequential = false)(walk(node, _))
 
       case ConfigNode.IMap(inverse, node) =>
         walk(node, context.copy(typeName = None, default = mapDefault(context)(inverse)))
@@ -164,20 +162,22 @@ private[ciris] object ConfigFields {
               )
             )
           case _ =>
-            grouped(context)(context => combine(List(walk(left, context), walk(right, context))))
+            grouped(context, sequential = false) { context =>
+              combine(List(walk(left, context), walk(right, context)))
+            }
         }
 
       case ConfigNode.Product(nodes) =>
-        grouped(context)(context => combine(nodes.map(walk(_, context))))
+        grouped(context, sequential = false)(context => combine(nodes.map(walk(_, context))))
 
       case ConfigNode.Select(condition, whenLeft) =>
-        grouped(context)(select(condition, whenLeft, _))
+        grouped(context, sequential = true)(select(condition, whenLeft, _))
 
       case ConfigNode.Cases(condition, cases) =>
-        grouped(context)(this.cases(condition, cases, _))
+        grouped(context, sequential = true)(this.cases(condition, cases, _))
 
       case ConfigNode.Dynamic(node) =>
-        grouped(context)(walk(node, _)).copy(complete = false)
+        grouped(context, sequential = true)(walk(node, _)).copy(complete = false)
     }
 
   private def field(key: ConfigKey, context: Context): ConfigFieldImpl =
@@ -185,18 +185,18 @@ private[ciris] object ConfigFields {
       keys = List(key),
       description = context.description,
       typeName = context.typeName,
-      defaults = context.default.map(defaultOf(_, context.secret, encodable = true)).toList,
-      optional = context.optional || context.default.isDefined,
+      defaults = context.default.map(defaultOf(_, context.secret)).toList,
       secret = context.secret,
       conditions = context.conditions,
       combinedAlternative = false
     )
 
-  private def defaultOf(pending: Pending, secret: Boolean, encodable: Boolean): ConfigDefaultImpl =
+  private def defaultOf(pending: Pending, secret: Boolean): ConfigDefaultImpl =
     ConfigDefaultImpl(
       value = if (secret) None else text(pending.value),
       redacted = secret && pending.value != Absent,
-      encoded = encodable && !secret && encoded(pending.value),
+      encoded = !secret && encoded(pending.value),
+      combined = false,
       keys = pending.keys,
       conditions = pending.conditions
     )
@@ -219,7 +219,7 @@ private[ciris] object ConfigFields {
   private def part(node: ConfigNode, context: Context, pending: Pending): Walked = {
     val own = walk(node, context.copy(default = None))
     val walked = walk(node, context.copy(default = Some(pending)))
-    val default = defaultOf(pending, context.secret, encodable = false)
+    val default = defaultOf(pending, context.secret)
     val fields =
       own.fields.zip(walked.fields).map { case (own, field) =>
         val kept = own.defaults.filterNot(shadows(default, _))
@@ -244,18 +244,23 @@ private[ciris] object ConfigFields {
       case _                        => Rendered(render(value))
     }
 
-  private def grouped(context: Context)(f: Context => Walked): Walked = {
+  private def grouped(context: Context, sequential: Boolean)(f: Context => Walked): Walked = {
     val inner = context.copy(typeName = None)
     context.default match {
       case Some(pending) =>
-        val walked = f(inner.copy(default = None, optional = true))
+        val walked = f(inner.copy(default = None))
         walked.fields match {
           case first :: rest =>
-            val default = defaultOf(pending, walked.fields.exists(_.secret), encodable = false)
+            val default =
+              defaultOf(pending, walked.fields.exists(_.secret))
+                .copy(encoded = false, combined = sequential || rest.nonEmpty)
+            val shared = default.copy(value = None, redacted = false)
             val grouped = first.copy(defaults = withDefault(first.defaults, default))
-            val others = rest.map(field =>
-              field.copy(defaults = field.defaults.filterNot(shadows(default, _)))
-            )
+            val others =
+              rest.map { field =>
+                if (!field.keys.exists(default.keys.contains)) field
+                else field.copy(defaults = withDefault(field.defaults, shared))
+              }
             walked.copy(fields = grouped :: others)
           case Nil =>
             walked
@@ -372,7 +377,6 @@ private[ciris] object ConfigFields {
               keys = (keys ++ default.keys).distinct
             )
           },
-          optional = fields.exists(_.optional),
           secret = secret,
           conditions = context.conditions,
           combinedAlternative = fields.exists(_.combinedAlternative)
@@ -460,13 +464,38 @@ private[ciris] object ConfigFields {
         case ConfigNode.Alt(nodes)                      => nodes.flatMap(go)
         case ConfigNode.Tupled(left, right)             => go(left) ++ go(right)
         case ConfigNode.Product(nodes)                  => nodes.flatMap(go)
-        case ConfigNode.Select(condition, whenLeft)     => go(condition) ++ go(whenLeft)
-        case ConfigNode.Cases(condition, cases) => go(condition) ++ cases.flatMap(c => go(c._2))
-        case ConfigNode.Dynamic(node)           => go(node)
+        case ConfigNode.Select(condition, whenLeft)     => sequential(condition, List(whenLeft))
+        case ConfigNode.Cases(condition, cases)         => sequential(condition, cases.map(_._2))
+        case ConfigNode.Dynamic(node)                   => go(node)
       }
+
+    def sequential(condition: ConfigNode, next: List[ConfigNode]): List[ConfigKey] = {
+      val keys = go(condition)
+      if (keys.nonEmpty && !defaulted(condition)) keys
+      else keys ++ next.flatMap(go)
+    }
 
     go(node).distinct
   }
+
+  private def defaulted(node: ConfigNode): Boolean =
+    node match {
+      case ConfigNode.Key(_, _) | ConfigNode.Failed | ConfigNode.Unknown => false
+      case ConfigNode.Constant(_) | ConfigNode.Default(_, _)             => true
+      case ConfigNode.Optional(_)                                        => true
+      case ConfigNode.As(_, node)                                        => defaulted(node)
+      case ConfigNode.Secret(node)                                       => defaulted(node)
+      case ConfigNode.Described(_, node)                                 => defaulted(node)
+      case ConfigNode.Mapped(node)                                       => defaulted(node)
+      case ConfigNode.IMap(_, node)                                      => defaulted(node)
+      case ConfigNode.Or(nodes)                                          => nodes.exists(defaulted)
+      case ConfigNode.Alt(nodes)                                         => nodes.exists(defaulted)
+      case ConfigNode.Tupled(left, right)  => defaulted(left) && defaulted(right)
+      case ConfigNode.Product(nodes)       => nodes.forall(defaulted)
+      case ConfigNode.Select(condition, _) => defaulted(condition)
+      case ConfigNode.Cases(condition, _)  => defaulted(condition)
+      case ConfigNode.Dynamic(node)        => defaulted(node)
+    }
 
   private def valueCondition(keys: List[ConfigKey], values: List[String]): ConfigCondition =
     condition(keys, values) { format =>
@@ -595,8 +624,13 @@ private[ciris] object ConfigFields {
   }
 
   private def renderTable(fields: List[ConfigField], first: Int): (String, List[String]) = {
+    type Note = ((List[ConfigKey], List[ConfigCondition]), Option[String])
+
+    def valued(default: ConfigDefault): Boolean =
+      default.value.isDefined || default.redacted
+
     def shown(field: ConfigField): List[ConfigDefault] =
-      field.defaults.filter(default => default.value.isDefined || default.redacted)
+      field.defaults.filter(default => valued(default) && !default.combined)
 
     def split(field: ConfigField, default: ConfigDefault): Boolean =
       default.keys.toSet != field.keys.toSet || default.conditions.nonEmpty
@@ -604,8 +638,36 @@ private[ciris] object ConfigFields {
     def usage(default: ConfigDefault): (List[ConfigKey], List[ConfigCondition]) =
       (default.keys, default.conditions)
 
-    val splits = fields.flatMap(field => shown(field).filter(split(field, _)).map(usage)).distinct
-    val footnotes = splits.zipWithIndex.map { case (when, index) => (when, first + index) }.toMap
+    def described(default: ConfigDefault): Note =
+      (usage(default), Some(if (default.redacted) "a redacted value" else code(default.value.get)))
+
+    val combined =
+      fields.flatMap(_.defaults.filter(default => default.combined && valued(default)))
+
+    def note(default: ConfigDefault): Note =
+      combined
+        .find(other => default.combined && usage(other) == usage(default))
+        .map(described)
+        .getOrElse((usage(default), None))
+
+    def covers(field: ConfigField)(default: ConfigDefault): Boolean =
+      (default.conditions.nonEmpty || default.keys.forall(field.keys.contains)) &&
+        note(default)._2.isEmpty
+
+    def optionalWhen(field: ConfigField): List[Note] =
+      field.defaults.filter(default => default.combined && valued(default)) match {
+        case Nil if field.defaults.exists(covers(field)) => Nil
+        case Nil                                         => field.defaults.take(1).map(note)
+        case defaults                                    => defaults.map(described).distinct
+      }
+
+    val splits =
+      fields.flatMap { field =>
+        shown(field).filter(split(field, _)).map(default => (usage(default), None): Note) ++
+          optionalWhen(field)
+      }.distinct
+
+    val footnotes = splits.zipWithIndex.map { case (note, index) => (note, first + index) }.toMap
 
     val columns =
       List(
@@ -615,13 +677,20 @@ private[ciris] object ConfigFields {
         "Default" -> fields.map { field =>
           shown(field)
             .map { default =>
-              val footnote = if (split(field, default)) footnotes.get(usage(default)) else None
+              val note: Note = (usage(default), None)
+              val footnote = if (split(field, default)) footnotes.get(note) else None
               val value = if (default.redacted) "Redacted" else default.value.fold("")(code)
               value + footnote.fold("")(superscript)
             }
             .mkString(", ")
         },
-        "Required" -> fields.map(field => if (field.optional) "" else "Yes"),
+        "Required" -> fields.map { field =>
+          optionalWhen(field).flatMap(footnotes.get) match {
+            case _ if !field.optional => "Yes"
+            case Nil                  => ""
+            case notes                => s"No${notes.map(superscript).mkString(",")}"
+          }
+        },
         "Secret" -> fields.map(field => if (field.secret) "Yes" else "")
       ).collect {
         case (name, cells) if name == "Key" || cells.exists(_.nonEmpty) =>
@@ -642,11 +711,12 @@ private[ciris] object ConfigFields {
     val table = (header :: separator :: rows).mkString("\n")
 
     val notes =
-      splits.zipWithIndex.map { case ((keys, conditions), index) =>
+      splits.zipWithIndex.map { case (((keys, conditions), value), index) =>
         val when =
           if (conditions.isEmpty) missing(keys, markdown)
           else conditions.map(_.markdown).mkString(" and ")
-        s"${superscript(first + index)} Only when $when."
+        val note = value.fold(s"Only when $when.")(value => s"Defaults to $value when $when.")
+        s"${superscript(first + index)} $note"
       }
 
     (table, notes)

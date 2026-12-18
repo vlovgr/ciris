@@ -35,10 +35,11 @@ sealed abstract class ConfigField {
   def defaults: List[ConfigDefault]
 
   /**
-    * Returns `true` if the field has a default value
-    * or is optional; otherwise `false`.
+    * Returns `true` if the field has defaults,
+    * so it can be missing; otherwise `false`.
     */
-  def optional: Boolean
+  final def optional: Boolean =
+    defaults.nonEmpty
 
   /**
     * Returns `true` if the field might contain
@@ -66,7 +67,6 @@ private[ciris] object ConfigField {
     description: Option[String],
     typeName: Option[String],
     defaults: List[ConfigDefaultImpl],
-    optional: Boolean,
     secret: Boolean,
     conditions: List[ConfigCondition],
     combinedAlternative: Boolean
