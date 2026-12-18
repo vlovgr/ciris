@@ -315,15 +315,39 @@ private[ciris] object ConfigFields {
                 .scanLeft(List.empty[ConfigKey])((keys, node) => (keys ++ keysOf(node)).distinct)
                 .map(keys => if (keys.isEmpty) Nil else List(missingCondition(keys)))
 
+          val last = walked.length - 1
           val fields =
-            conditions.zip(walked).flatMap { case (conditions, walked) =>
-              val next = withConditions(walked.fields, context, conditions)
+            conditions.zip(walked).zipWithIndex.flatMap { case ((when, alternative), index) =>
+              val next = withConditions(alternative.fields, context, when)
               val combined = context.default.isEmpty && next.lengthCompare(1) > 0
-              if (combined) next.map(_.copy(combinedAlternative = true)) else next
+              val marked = if (combined) next.map(_.copy(combinedAlternative = true)) else next
+              if (index == last) marked else fallback(others(index), marked, skipPartial)
             }
 
           Walked(fields, complete)
         }
+    }
+  }
+
+  private def fallback(
+    node: ConfigNode,
+    fields: List[ConfigFieldImpl],
+    skipPartial: Boolean
+  ): List[ConfigFieldImpl] = {
+    val keys = keysOf(node)
+    val default =
+      ConfigDefaultImpl(
+        value = None,
+        redacted = false,
+        encoded = false,
+        combined = fields.lengthCompare(1) > 0,
+        keys = keys,
+        conditions = if (skipPartial) unloadedCondition(node).toList else Nil
+      )
+
+    fields.map { field =>
+      val missing = skipPartial || field.keys.exists(keys.contains)
+      if (field.optional || !missing) field else field.copy(defaults = List(default))
     }
   }
 

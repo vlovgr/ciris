@@ -13,8 +13,9 @@ sealed abstract class ConfigDefault {
 
   /**
     * Returns the default value, unless it is redacted or
-    * there is no value, like when using `option`. Only the
-    * first field of a combination has the value.
+    * there is no value, like when using `option` or when
+    * an alternative is used instead. Only the first field
+    * of a combination has the value.
     */
   def value: Option[String]
 

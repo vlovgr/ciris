@@ -51,17 +51,17 @@ object ConfigFieldsSuite extends FunSuite {
 
     checkMarkdown(
       value,
-      """|| Key                      | Type     | Default | Required |
-         || ------------------------ | -------- | ------- | -------- |
-         || Environment variable `A` | `String` | `a`     |          |
-         || Environment variable `B` | `String` |         | Yes      |
+      """|| Key                      | Type     | Default |
+         || ------------------------ | -------- | ------- |
+         || Environment variable `A` | `String` | `a`     |
+         || Environment variable `B` | `String` |         |
          |
          |When environment variable `B` is missing:
          |
-         || Key                      | Type     | Required |
-         || ------------------------ | -------- | -------- |
-         || Environment variable `C` | `String` | Yes      |
-         || Environment variable `D` | `String` | Yes      |
+         || Key                      | Type     |
+         || ------------------------ | -------- |
+         || Environment variable `C` | `String` |
+         || Environment variable `D` | `String` |
          |
          |When environment variable `B` is missing and either environment variable `C` or `D` is missing:
          |
@@ -77,10 +77,10 @@ object ConfigFieldsSuite extends FunSuite {
     val markdown =
       checkMarkdown(
         value,
-        """|| Key                             | Type     | Required |
-           || ------------------------------- | -------- | -------- |
-           || Environment variable `API_HOST` | `String` | Yes      |
-           || Environment variable `API_PORT` | `String` | Yes      |
+        """|| Key                             | Type     |
+           || ------------------------------- | -------- |
+           || Environment variable `API_HOST` | `String` |
+           || Environment variable `API_PORT` | `String` |
            |
            |When either environment variable `API_HOST` or `API_PORT` is missing:
            |
@@ -272,9 +272,9 @@ object ConfigFieldsSuite extends FunSuite {
       ) and
       checkMarkdown(
         port.or(prop("api.port").as[Int]),
-        """|| Key                            | Type          | Required |
-           || ------------------------------ | ------------- | -------- |
-           || Environment variable `APP_ENV` | `Environment` | Yes      |
+        """|| Key                            | Type          |
+           || ------------------------------ | ------------- |
+           || Environment variable `APP_ENV` | `Environment` |
            |
            |When environment variable `APP_ENV` is `Production`:
            |
@@ -921,15 +921,32 @@ object ConfigFieldsSuite extends FunSuite {
       (env("API_HOST"), env("API_PORT")).parMapN(_ ++ _).or(env("API_URL")),
       """|| Key                             | Type     | Required |
          || ------------------------------- | -------- | -------- |
-         || Environment variable `API_HOST` | `String` | Yes      |
-         || Environment variable `API_PORT` | `String` | Yes      |
+         || Environment variable `API_HOST` | `String` | No¹      |
+         || Environment variable `API_PORT` | `String` | No¹      |
+         |
+         |¹ Only when environment variable `API_HOST` and `API_PORT` are missing.
          |
          |When environment variable `API_HOST` and `API_PORT` are missing:
          |
          || Key                            | Type     | Required |
          || ------------------------------ | -------- | -------- |
          || Environment variable `API_URL` | `String` | Yes      |"""
-    )
+    ) and
+      checkMarkdown(
+        (env("A").default("a"), env("B")).parTupled.or(env("C").map(c => (c, c))),
+        """|| Key                      | Type     | Default | Required |
+           || ------------------------ | -------- | ------- | -------- |
+           || Environment variable `A` | `String` | `a`     |          |
+           || Environment variable `B` | `String` |         | No¹      |
+           |
+           |¹ Only when environment variable `A` and `B` are missing.
+           |
+           |When environment variable `A` and `B` are missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `C` | `String` | Yes      |"""
+      )
   }
 
   test("or.default") {
