@@ -63,7 +63,7 @@ inThisBuild(
     organizationName := "Ciris",
     scalaVersion := scala3,
     startYear := Some(2017),
-    tlBaseVersion := "3.15",
+    tlBaseVersion := "3.16",
     tlSiteKeepFiles := false,
     tlSitePublishBranch := Some("main")
   )
