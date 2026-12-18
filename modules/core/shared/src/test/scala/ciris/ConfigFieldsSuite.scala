@@ -16,6 +16,8 @@ object ConfigFieldsSuite extends FunSuite {
 
   final case class ApiConfig(port: Int, timeout: FiniteDuration)
 
+  final case class Database(user: String, password: String)
+
   sealed abstract class Environment
   case object Local extends Environment
   case object Testing extends Environment
@@ -297,11 +299,11 @@ object ConfigFieldsSuite extends FunSuite {
 
     checkMarkdown(
       value,
-      """|| Key                      | Type     | Default | Secret |
-         || ------------------------ | -------- | ------- | ------ |
-         || Environment variable `A` | `String` | `a`¹    |        |
-         || Environment variable `B` | `Int`    | `1`¹    |        |
-         || Environment variable `C` | `String` |         | Yes    |
+      """|| Key                      | Type     | Default   | Secret |
+         || ------------------------ | -------- | --------- | ------ |
+         || Environment variable `A` | `String` | `a`¹      |        |
+         || Environment variable `B` | `Int`    | `1`¹      |        |
+         || Environment variable `C` | `String` | Redacted¹ | Yes    |
          |
          |¹ Only when environment variable `A`, environment variable `B` and environment variable `C` are missing."""
     )
@@ -327,6 +329,18 @@ object ConfigFieldsSuite extends FunSuite {
       expect.eql(List(false), encoded(env("A").default("a").option)) and
       expect.eql(List(false), encoded(env("A").secret.default(Secret("a")))) and
       expect.eql(List(false), encoded(env("A").as[Int]))
+  }
+
+  test("defaultRedacted") {
+    def redacted[A](value: ConfigValue[Effect, A]): List[Boolean] =
+      value.fields.toList.map(_.defaultRedacted)
+
+    expect.eql(List(true), redacted(env("A").secret.default(Secret("a")))) and
+      expect.eql(List(true), redacted(env("A").redacted.default("a"))) and
+      expect.eql(List(true), redacted(env("A").redacted.or(prop("b")).default("a"))) and
+      expect.eql(List(false), redacted(env("A").secret.option)) and
+      expect.eql(List(false), redacted(env("A").secret)) and
+      expect.eql(List(false), redacted(env("A").default("a")))
   }
 
   test("describe") {
@@ -832,9 +846,9 @@ object ConfigFieldsSuite extends FunSuite {
 
   test("secret.default") {
     val expected =
-      """|| Key                            | Type     | Secret |
-         || ------------------------------ | -------- | ------ |
-         || Environment variable `API_KEY` | `String` | Yes    |"""
+      """|| Key                            | Type     | Default  | Secret |
+         || ------------------------------ | -------- | -------- | ------ |
+         || Environment variable `API_KEY` | `String` | Redacted | Yes    |"""
 
     checkMarkdown(env("API_KEY").secret.default(Secret("key")), expected) and
       checkMarkdown(env("API_KEY").redacted.default("key"), expected) and
@@ -849,12 +863,51 @@ object ConfigFieldsSuite extends FunSuite {
     expect.eql(List(Some(Secret("key").toString)), value.fields.toList.map(_.defaultValue))
   }
 
+  test("secret.default.grouped") {
+    val mapped =
+      (env("DB_USER"), env("DB_PASSWORD").redacted)
+        .parMapN(Database.apply)
+        .default(Database("admin", "password"))
+
+    val tupled =
+      (env("DB_USER"), env("DB_PASSWORD").redacted).parTupled
+        .default(("admin", "password"))
+
+    val imapped =
+      (env("DB_USER"), env("DB_PASSWORD").redacted)
+        .parImapN(Database.apply)(database => (database.user, database.password))
+        .default(Database("admin", "password"))
+
+    val expected =
+      """|| Key                                | Type     | Default   | Secret |
+         || ---------------------------------- | -------- | --------- | ------ |
+         || Environment variable `DB_USER`     | `String` | Redacted¹ |        |
+         || Environment variable `DB_PASSWORD` | `String` |           | Yes    |
+         |
+         |¹ Only when environment variable `DB_USER` and environment variable `DB_PASSWORD` are missing."""
+
+    checkMarkdown(mapped, expected) and
+      checkMarkdown(tupled, expected) and
+      checkMarkdown(
+        imapped,
+        """|| Key                                | Type     | Default   | Secret |
+           || ---------------------------------- | -------- | --------- | ------ |
+           || Environment variable `DB_USER`     | `String` | `admin`¹  |        |
+           || Environment variable `DB_PASSWORD` | `String` | Redacted¹ | Yes    |
+           |
+           |¹ Only when environment variable `DB_USER` and environment variable `DB_PASSWORD` are missing."""
+      ) and
+      expect.eql(List(None, None), mapped.fields.toList.map(_.defaultValue)) and
+      expect.eql(List(None, None), tupled.fields.toList.map(_.defaultValue)) and
+      expect.eql(List(Some("admin"), None), imapped.fields.toList.map(_.defaultValue))
+  }
+
   test("secret.default.imap") {
     checkMarkdown(
       env("API_KEY").imap(_.trim)(_.trim).secret.default(Secret("key")),
-      """|| Key                            | Type     | Secret |
-         || ------------------------------ | -------- | ------ |
-         || Environment variable `API_KEY` | `String` | Yes    |"""
+      """|| Key                            | Type     | Default  | Secret |
+         || ------------------------------ | -------- | -------- | ------ |
+         || Environment variable `API_KEY` | `String` | Redacted | Yes    |"""
     )
   }
 
@@ -887,7 +940,10 @@ object ConfigFieldsSuite extends FunSuite {
       (env("API_PORT").as[Int].default(9000).describe("Port"), env("API_KEY").secret).parTupled
     val expected =
       "ConfigFields(ConfigField(environment variable API_PORT, description = Port, type = Int, default = 9000), ConfigField(environment variable API_KEY, type = String, required, secret))"
-    expect.eql(expected, value.fields.toString)
+    val redacted =
+      "ConfigFields(ConfigField(environment variable API_KEY, type = String, default redacted, secret))"
+    expect.eql(expected, value.fields.toString) and
+      expect.eql(redacted, env("API_KEY").secret.default(Secret("key")).fields.toString)
   }
 
   test("typeName.alternatives") {
