@@ -22,7 +22,7 @@ object CirisValueEnumSuite extends SimpleIOSuite with Checkers {
     implicit decoder: ConfigDecoder[String, A]
   ): Expectations =
     forEach(values.toList) { entry =>
-      val encoded = env("A").as[A].default(entry).fields.toList.flatMap(_.defaultValue)
+      val encoded = env("A").as[A].default(entry).fields.toList.flatMap(_.defaults.flatMap(_.value))
       expect.eql(entry.value.toString, codec.encode(entry)) and
         expect.same(Right(entry), codec.decode(None, codec.encode(entry))) and
         expect.eql(List(entry.value.toString), encoded)

@@ -289,6 +289,21 @@ object ConfigFieldsSuite extends FunSuite {
            |¹ Only when either environment variable `A` or `B` is missing."""
       )
 
+    val mapped =
+      checkMarkdown(
+        (env("A"), env("B"))
+          .parImapN((_, _))(identity)
+          .alt(default)
+          .map(identity)
+          .default(("x", "y")),
+        """|| Key                      | Type     | Default  |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | `(x,y)`¹ |
+           || Environment variable `B` | `String` |          |
+           |
+           |¹ Only when either environment variable `A` or `B` is missing."""
+      )
+
     val chain =
       checkMarkdown(
         first.alt(second).alt(default),
@@ -309,7 +324,7 @@ object ConfigFieldsSuite extends FunSuite {
            |² Only when either environment variable `A` or `B` is missing and either environment variable `C` or `D` is missing."""
       )
 
-    single and combined and outer and split and chain
+    single and combined and outer and split and mapped and chain
   }
 
   test("default.backtick") {
@@ -364,6 +379,36 @@ object ConfigFieldsSuite extends FunSuite {
     )
   }
 
+  test("default.grouped.inner") {
+    val a = ConfigKey.env("A")
+    val b = ConfigKey.env("B")
+    val first = (env("A").default("x"), env("B")).parMapN(_ + _).default("y")
+    val all = (env("A").default("x"), env("B").default("z")).parMapN(_ + _).default("y")
+
+    checkMarkdown(
+      first,
+      """|| Key                      | Type     | Default   |
+         || ------------------------ | -------- | --------- |
+         || Environment variable `A` | `String` | `x`, `y`¹ |
+         || Environment variable `B` | `String` |           |
+         |
+         |¹ Only when environment variable `A` and `B` are missing."""
+    ) and
+      checkMarkdown(
+        all,
+        """|| Key                      | Type     | Default   |
+           || ------------------------ | -------- | --------- |
+           || Environment variable `A` | `String` | `x`, `y`¹ |
+           || Environment variable `B` | `String` | `z`       |
+           |
+           |¹ Only when environment variable `A` and `B` are missing."""
+      ) and
+      expect.eql(
+        List(List((Option("x"), List(a)), (Option("y"), List(a, b))), Nil),
+        first.fields.toList.map(_.defaults.map(default => (default.value, default.keys)))
+      )
+  }
+
   test("default.split") {
     val port = ConfigKey.env("API_PORT")
     val host = ConfigKey.env("API_HOST")
@@ -382,8 +427,71 @@ object ConfigFieldsSuite extends FunSuite {
 
     val fields = value.fields.toList
     markdown and
-      expect.eql(List(Some("9000"), Some("localhost")), fields.map(_.defaultValue)) and
-      expect.eql(List(List(port, host), List(port, host)), fields.map(_.defaultKeys))
+      expect.eql(List(List("9000"), List("localhost")), fields.map(_.defaults.flatMap(_.value))) and
+      expect.eql(
+        List(List(List(port, host)), List(List(port, host))),
+        fields.map(_.defaults.map(_.keys))
+      )
+  }
+
+  test("default.split.inner") {
+    val value =
+      (env("A").default("x"), env("B")).parImapN((_, _))(identity).default(("y1", "y2"))
+
+    val nested =
+      ((env("A").default("w"), env("C")).parMapN(_ + _).default("x"), env("B"))
+        .parImapN((_, _))(identity)
+        .default(("y1", "y2"))
+
+    val shadowed =
+      (env("A").default("x"), ConfigValue.default("b"))
+        .parImapN((_, _))(identity)
+        .default(("y1", "y2"))
+
+    val alternative =
+      ((env("A"), env("C")).parTupled.alt(default(("a", "c"))).map(identity), env("B"))
+        .parImapN((_, _))(identity)
+        .default((("x", "y"), "z"))
+
+    val replaced =
+      (
+        (env("A"), env("B")).parImapN((_, _))(identity).alt(default(("a", "b"))).map(identity),
+        ConfigValue.default("c")
+      ).parImapN((_, _))(identity)
+        .default((("x", "y"), "z"))
+
+    def values[A](value: ConfigValue[Effect, A]): List[List[String]] =
+      value.fields.toList.map(_.defaults.flatMap(_.value))
+
+    checkMarkdown(
+      value,
+      """|| Key                      | Type     | Default    |
+         || ------------------------ | -------- | ---------- |
+         || Environment variable `A` | `String` | `x`, `y1`¹ |
+         || Environment variable `B` | `String` | `y2`¹      |
+         |
+         |¹ Only when environment variable `A` and `B` are missing."""
+    ) and
+      checkMarkdown(
+        nested,
+        """|| Key                      | Type     | Default          |
+           || ------------------------ | -------- | ---------------- |
+           || Environment variable `A` | `String` | `w`, `x`¹, `y1`² |
+           || Environment variable `C` | `String` |                  |
+           || Environment variable `B` | `String` | `y2`²            |
+           |
+           |¹ Only when environment variable `A` and `C` are missing.
+           |
+           |² Only when environment variable `A`, `C` and `B` are missing."""
+      ) and
+      checkMarkdown(
+        shadowed,
+        """|| Key                      | Type     | Default |
+           || ------------------------ | -------- | ------- |
+           || Environment variable `A` | `String` | `y1`    |"""
+      ) and
+      expect.eql(List(List("(a,c)", "(x,y)"), Nil, List("z")), values(alternative)) and
+      expect.eql(List(List("(x,y)"), Nil), values(replaced))
   }
 
   test("default.base64") {
@@ -462,12 +570,15 @@ object ConfigFieldsSuite extends FunSuite {
   test("default.tupled") {
     val value = (env("A"), env("B"), env("C")).tupled.default(("a", "b", "c"))
 
-    expect.eql(List(Some("a"), Some("b"), Some("c")), value.fields.toList.map(_.defaultValue))
+    expect.eql(
+      List(List("a"), List("b"), List("c")),
+      value.fields.toList.map(_.defaults.flatMap(_.value))
+    )
   }
 
-  test("defaultEncoded") {
+  test("defaults.encoded") {
     def encoded[A](value: ConfigValue[Effect, A]): List[Boolean] =
-      value.fields.toList.map(_.defaultEncoded)
+      value.fields.toList.map(_.defaults.exists(_.encoded))
 
     expect.eql(List(true), encoded(env("A").as[Int].default(1))) and
       expect.eql(List(true), encoded(env("A").as[Int].imap(Port(_))(_.value).default(Port(1)))) and
@@ -481,9 +592,9 @@ object ConfigFieldsSuite extends FunSuite {
       expect.eql(List(false), encoded(env("A").as[Int]))
   }
 
-  test("defaultRedacted") {
+  test("defaults.redacted") {
     def redacted[A](value: ConfigValue[Effect, A]): List[Boolean] =
-      value.fields.toList.map(_.defaultRedacted)
+      value.fields.toList.map(_.defaults.exists(_.redacted))
 
     expect.eql(List(true), redacted(env("A").secret.default(Secret("a")))) and
       expect.eql(List(true), redacted(env("A").redacted.default("a"))) and
@@ -702,8 +813,8 @@ object ConfigFieldsSuite extends FunSuite {
       checkMarkdown(env("API_TIMEOUT").as[Int].default(20).map(identity).option, expected) and
       checkMarkdown(env("API_TIMEOUT").as[Int].default(20).option.default(None), expected) and
       expect.eql(
-        List(List(ConfigKey.env("API_TIMEOUT"))),
-        env("API_TIMEOUT").as[Int].default(20).option.fields.toList.map(_.defaultKeys)
+        List(List(List(ConfigKey.env("API_TIMEOUT")))),
+        env("API_TIMEOUT").as[Int].default(20).option.fields.toList.map(_.defaults.map(_.keys))
       )
   }
 
@@ -919,7 +1030,10 @@ object ConfigFieldsSuite extends FunSuite {
         .parMapN((_, _))
         .default((9000, "0.0.0.0"))
 
-    expect.eql("# API_PORT=\n# API_HOST=localhost", value.fields.renderEnvFile)
+    val inner = (env("A").default("x"), env("B")).parMapN(_ + _).default("y")
+
+    expect.eql("# API_PORT=\n# API_HOST=localhost", value.fields.renderEnvFile) and
+      expect.eql("# A=\n# B=", inner.fields.renderEnvFile)
   }
 
   test("renderEnvFile.grouped.secret") {
@@ -931,7 +1045,10 @@ object ConfigFieldsSuite extends FunSuite {
         .default((Secret("key"), "0.0.0.0"))
 
     expect.eql("# API_KEY=\n# API_HOST=localhost", value.fields.renderEnvFile) and
-      expect.eql(List(List(key, host), List(host)), value.fields.toList.map(_.defaultKeys))
+      expect.eql(
+        List(List(List(key, host)), List(List(host))),
+        value.fields.toList.map(_.defaults.map(_.keys))
+      )
   }
 
   test("renderEnvFile.inexact") {
@@ -966,9 +1083,13 @@ object ConfigFieldsSuite extends FunSuite {
         .parImapN(ApiConfig.apply)(config => (config.port, config.timeout))
         .default(ApiConfig(3000, 20.seconds))
 
+    val inner =
+      (env("A").default("x"), env("B")).parImapN((_, _))(identity).default(("y1", "y2"))
+
     expect.eql("API_PORT=3000\nAPI_TIMEOUT=20 seconds", value.fields.renderEnvFile) and
       expect.eql("# API_PORT=3000", mixed.fields.renderEnvFile) and
-      expect.eql("# api.timeout=20 seconds", mixed.fields.renderProperties)
+      expect.eql("# api.timeout=20 seconds", mixed.fields.renderProperties) and
+      expect.eql("A=y1\nB=y2", inner.fields.renderEnvFile)
   }
 
   test("renderEnvFile.values") {
@@ -1031,14 +1152,17 @@ object ConfigFieldsSuite extends FunSuite {
     checkMarkdown(env("API_KEY").secret.default(Secret("key")), expected) and
       checkMarkdown(env("API_KEY").redacted.default("key"), expected) and
       expect.eql(
-        List(None),
-        env("API_KEY").redacted.default("key").fields.toList.map(_.defaultValue)
+        List(Nil),
+        env("API_KEY").redacted.default("key").fields.toList.map(_.defaults.flatMap(_.value))
       )
   }
 
   test("secret.default.decoder") {
     val value = env("API_KEY").as[Secret[String]].default(Secret("key"))
-    expect.eql(List(Some(Secret("key").toString)), value.fields.toList.map(_.defaultValue))
+    expect.eql(
+      List(List(Secret("key").toString)),
+      value.fields.toList.map(_.defaults.flatMap(_.value))
+    )
   }
 
   test("secret.default.grouped") {
@@ -1075,9 +1199,9 @@ object ConfigFieldsSuite extends FunSuite {
            |
            |¹ Only when environment variable `DB_USER` and `DB_PASSWORD` are missing."""
       ) and
-      expect.eql(List(None, None), mapped.fields.toList.map(_.defaultValue)) and
-      expect.eql(List(None, None), tupled.fields.toList.map(_.defaultValue)) and
-      expect.eql(List(Some("admin"), None), imapped.fields.toList.map(_.defaultValue))
+      expect.eql(List(Nil, Nil), mapped.fields.toList.map(_.defaults.flatMap(_.value))) and
+      expect.eql(List(Nil, Nil), tupled.fields.toList.map(_.defaults.flatMap(_.value))) and
+      expect.eql(List(List("admin"), Nil), imapped.fields.toList.map(_.defaults.flatMap(_.value)))
   }
 
   test("secret.default.imap") {
@@ -1120,8 +1244,22 @@ object ConfigFieldsSuite extends FunSuite {
       "ConfigFields(ConfigField(environment variable API_PORT, description = Port, type = Int, default = 9000), ConfigField(environment variable API_KEY, type = String, required, secret))"
     val redacted =
       "ConfigFields(ConfigField(environment variable API_KEY, type = String, default redacted, secret))"
+    def defaults[A](value: ConfigValue[Effect, A]): List[String] =
+      value.fields.toList.flatMap(_.defaults.map(_.toString))
+
     expect.eql(expected, value.fields.toString) and
-      expect.eql(redacted, env("API_KEY").secret.default(Secret("key")).fields.toString)
+      expect.eql(redacted, env("API_KEY").secret.default(Secret("key")).fields.toString) and
+      expect.eql(
+        List(
+          "ConfigDefault(value = (a,b), keys = environment variable A, environment variable B, when either environment variable A or B is missing)"
+        ),
+        defaults((env("A"), env("B")).parTupled.alt(default(("a", "b"))))
+      ) and
+      expect.eql(
+        List("ConfigDefault(redacted, keys = environment variable API_KEY)"),
+        defaults(env("API_KEY").secret.default(Secret("key")))
+      ) and
+      expect.eql(List("ConfigDefault(keys = environment variable A)"), defaults(env("A").option))
   }
 
   test("traverse") {

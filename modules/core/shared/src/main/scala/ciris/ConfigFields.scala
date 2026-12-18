@@ -7,6 +7,7 @@
 package ciris
 
 import ciris.ConfigCondition.ConfigConditionImpl
+import ciris.ConfigDefault.ConfigDefaultImpl
 import ciris.ConfigField.ConfigFieldImpl
 import ciris.internal.uncapitalize
 import java.util.regex.Pattern
@@ -158,8 +159,8 @@ private[ciris] object ConfigFields {
             val inner = context.copy(typeName = None)
             combine(
               List(
-                walk(left, inner.copy(default = Some(pending.copy(value = a)))),
-                walk(right, inner.copy(default = Some(pending.copy(value = b))))
+                part(left, inner, pending.copy(value = a)),
+                part(right, inner, pending.copy(value = b))
               )
             )
           case _ =>
@@ -179,22 +180,52 @@ private[ciris] object ConfigFields {
         grouped(context)(walk(node, _)).copy(complete = false)
     }
 
-  private def field(key: ConfigKey, context: Context): ConfigFieldImpl = {
-    val default = if (context.secret) None else context.default
+  private def field(key: ConfigKey, context: Context): ConfigFieldImpl =
     ConfigFieldImpl(
       keys = List(key),
       description = context.description,
       typeName = context.typeName,
-      defaultValue = default.flatMap(pending => text(pending.value)),
-      defaultRedacted = context.secret && context.default.exists(_.value != Absent),
-      defaultKeys = context.default.map(_.keys).getOrElse(Nil),
-      defaultConditions = context.default.map(_.conditions).getOrElse(Nil),
-      defaultEncoded = default.exists(pending => encoded(pending.value)),
+      defaults = context.default.map(defaultOf(_, context.secret, encodable = true)).toList,
       optional = context.optional || context.default.isDefined,
       secret = context.secret,
       conditions = context.conditions,
       combinedAlternative = false
     )
+
+  private def defaultOf(pending: Pending, secret: Boolean, encodable: Boolean): ConfigDefaultImpl =
+    ConfigDefaultImpl(
+      value = if (secret) None else text(pending.value),
+      redacted = secret && pending.value != Absent,
+      encoded = encodable && !secret && encoded(pending.value),
+      keys = pending.keys,
+      conditions = pending.conditions
+    )
+
+  private def withDefault(
+    defaults: List[ConfigDefaultImpl],
+    default: ConfigDefaultImpl
+  ): List[ConfigDefaultImpl] = {
+    val (shadowed, kept) = defaults.partition(shadows(default, _))
+    val conditions =
+      shadowed.reverse.collectFirst {
+        case earlier if earlier.keys.forall(default.keys.contains) => earlier.conditions
+      }
+    kept :+ default.copy(conditions = conditions.getOrElse(default.conditions))
+  }
+
+  private def shadows(default: ConfigDefaultImpl, earlier: ConfigDefaultImpl): Boolean =
+    default.conditions.isEmpty && default.keys.forall(earlier.keys.contains)
+
+  private def part(node: ConfigNode, context: Context, pending: Pending): Walked = {
+    val own = walk(node, context.copy(default = None))
+    val walked = walk(node, context.copy(default = Some(pending)))
+    val default = defaultOf(pending, context.secret, encodable = false)
+    val fields =
+      own.fields.zip(walked.fields).map { case (own, field) =>
+        val kept = own.defaults.filterNot(shadows(default, _))
+        field.copy(defaults = kept ++ field.defaults.filterNot(own.defaults.contains))
+      }
+    walked.copy(fields = fields)
   }
 
   private def mapDefault(context: Context)(f: Any => Any): Option[Pending] =
@@ -216,20 +247,16 @@ private[ciris] object ConfigFields {
   private def grouped(context: Context)(f: Context => Walked): Walked = {
     val inner = context.copy(typeName = None)
     context.default match {
-      case Some(default) =>
+      case Some(pending) =>
         val walked = f(inner.copy(default = None, optional = true))
         walked.fields match {
           case first :: rest =>
-            val redacted = walked.fields.exists(_.secret)
-            val grouped =
-              first.copy(
-                defaultValue = if (redacted) None else text(default.value),
-                defaultRedacted = redacted && default.value != Absent,
-                defaultKeys = default.keys,
-                defaultConditions = default.conditions,
-                defaultEncoded = false
-              )
-            walked.copy(fields = grouped :: rest)
+            val default = defaultOf(pending, walked.fields.exists(_.secret), encodable = false)
+            val grouped = first.copy(defaults = withDefault(first.defaults, default))
+            val others = rest.map(field =>
+              field.copy(defaults = field.defaults.filterNot(shadows(default, _)))
+            )
+            walked.copy(fields = grouped :: others)
           case Nil =>
             walked
         }
@@ -331,22 +358,20 @@ private[ciris] object ConfigFields {
       val keys = fields.flatMap(_.keys).distinct
       val typeNames = fields.flatMap(_.typeName).distinct
       val secret = fields.exists(_.secret)
-      val default =
-        fields
-          .filter(field => field.defaultValue.isDefined || field.defaultKeys.nonEmpty)
-          .lastOption
+      val defaults = fields.map(_.defaults).filter(_.nonEmpty).lastOption.getOrElse(Nil)
       Some(
         ConfigFieldImpl(
           keys = keys,
           description = fields.flatMap(_.description).headOption,
           typeName = if (typeNames.isEmpty) None else Some(typeNames.mkString(" or ")),
-          defaultValue = if (secret) None else default.flatMap(_.defaultValue),
-          defaultRedacted = default.exists { field =>
-            field.defaultRedacted || (secret && field.defaultValue.isDefined)
+          defaults = defaults.map { default =>
+            default.copy(
+              value = if (secret) None else default.value,
+              redacted = default.redacted || (secret && default.value.isDefined),
+              encoded = !secret && default.encoded,
+              keys = (keys ++ default.keys).distinct
+            )
           },
-          defaultKeys = default.map(field => (keys ++ field.defaultKeys).distinct).getOrElse(Nil),
-          defaultConditions = default.map(_.defaultConditions).getOrElse(Nil),
-          defaultEncoded = !secret && default.exists(_.defaultEncoded),
           optional = fields.exists(_.optional),
           secret = secret,
           conditions = context.conditions,
@@ -391,7 +416,7 @@ private[ciris] object ConfigFields {
 
   private def label(condition: ConfigNode, value: Any): String =
     walk(condition, Context.initial.copy(default = Some(Pending(value, Nil)))).fields match {
-      case List(field) => field.defaultValue.getOrElse(render(value))
+      case List(field) => field.defaults.lastOption.flatMap(_.value).getOrElse(render(value))
       case _           => render(value)
     }
 
@@ -570,14 +595,16 @@ private[ciris] object ConfigFields {
   }
 
   private def renderTable(fields: List[ConfigField], first: Int): (String, List[String]) = {
-    def split(field: ConfigField): Boolean =
-      (field.defaultValue.isDefined || field.defaultRedacted) &&
-        (field.defaultKeys.toSet != field.keys.toSet || field.defaultConditions.nonEmpty)
+    def shown(field: ConfigField): List[ConfigDefault] =
+      field.defaults.filter(default => default.value.isDefined || default.redacted)
 
-    def usage(field: ConfigField): (List[ConfigKey], List[ConfigCondition]) =
-      (field.defaultKeys, field.defaultConditions)
+    def split(field: ConfigField, default: ConfigDefault): Boolean =
+      default.keys.toSet != field.keys.toSet || default.conditions.nonEmpty
 
-    val splits = fields.filter(split).map(usage).distinct
+    def usage(default: ConfigDefault): (List[ConfigKey], List[ConfigCondition]) =
+      (default.keys, default.conditions)
+
+    val splits = fields.flatMap(field => shown(field).filter(split(field, _)).map(usage)).distinct
     val footnotes = splits.zipWithIndex.map { case (when, index) => (when, first + index) }.toMap
 
     val columns =
@@ -586,9 +613,13 @@ private[ciris] object ConfigFields {
         "Description" -> fields.map(field => field.description.fold("")(singleLine)),
         "Type" -> fields.map(field => field.typeName.fold("")(typeCell)),
         "Default" -> fields.map { field =>
-          val footnote = if (split(field)) footnotes.get(usage(field)) else None
-          val default = if (field.defaultRedacted) "Redacted" else field.defaultValue.fold("")(code)
-          default + footnote.fold("")(superscript)
+          shown(field)
+            .map { default =>
+              val footnote = if (split(field, default)) footnotes.get(usage(default)) else None
+              val value = if (default.redacted) "Redacted" else default.value.fold("")(code)
+              value + footnote.fold("")(superscript)
+            }
+            .mkString(", ")
         },
         "Required" -> fields.map(field => if (field.optional) "" else "Yes"),
         "Secret" -> fields.map(field => if (field.secret) "Yes" else "")
@@ -713,10 +744,16 @@ private[ciris] object ConfigFields {
 
     val values =
       all.zip(names).map {
-        case (field, Some((_, name))) if field.defaultEncoded && !field.combinedAlternative =>
-          field.defaultValue.filter(syntax.writable(name, _))
+        case (field, Some((_, name))) if !field.combinedAlternative =>
+          field.defaults.lastOption
+            .filter(_.encoded)
+            .flatMap(_.value)
+            .filter(syntax.writable(name, _))
         case _ => None
       }
+
+    val defaultKeys =
+      all.map(_.defaults.flatMap(_.keys).distinct)
 
     def standalone(index: Int): Boolean =
       (names(index), values(index)) match {
@@ -726,9 +763,9 @@ private[ciris] object ConfigFields {
       }
 
     def uncommented(index: Int): Boolean = {
-      val shared = all.filter(_.defaultKeys.exists(all(index).keys.contains))
-      standalone(index) && shared.forall { field =>
-        all.indices.filter(all(_).keys.exists(field.defaultKeys.contains)).forall(standalone)
+      val shared = defaultKeys.filter(_.exists(all(index).keys.contains))
+      standalone(index) && shared.forall { keys =>
+        all.indices.filter(all(_).keys.exists(keys.contains)).forall(standalone)
       }
     }
 
