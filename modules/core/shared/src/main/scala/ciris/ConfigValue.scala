@@ -8,6 +8,7 @@ package ciris
 
 import cats.Applicative
 import cats.Apply
+import cats.Eval
 import cats.FlatMap
 import cats.Monad
 import cats.NonEmptyParallel
@@ -869,6 +870,12 @@ object ConfigValue extends ConfigValueTupleSyntax {
         fb: ConfigValue[F, B]
       )(f: (A, B) => Z): ConfigValue[F, Z] =
         withNode(ConfigNode.Mapped(ConfigNode.Tupled(fa.node, fb.node)))(super.map2(fa, fb)(f))
+
+      override final def map2Eval[A, B, Z](
+        fa: ConfigValue[F, A],
+        fb: Eval[ConfigValue[F, B]]
+      )(f: (A, B) => Z): Eval[ConfigValue[F, Z]] =
+        fb.map(map2(fa, _)(f))
 
       override final def product[A, B](
         fa: ConfigValue[F, A],

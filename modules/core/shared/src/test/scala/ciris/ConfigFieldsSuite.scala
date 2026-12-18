@@ -1124,6 +1124,19 @@ object ConfigFieldsSuite extends FunSuite {
       expect.eql(redacted, env("API_KEY").secret.default(Secret("key")).fields.toString)
   }
 
+  test("traverse") {
+    val names = List("A", "B", "C")
+    val keys = names.map(name => List(ConfigKey.env(name)))
+
+    def check[A](value: ConfigValue[Effect, A]): Expectations =
+      expect.eql(keys, value.fields.toList.map(_.keys)) and expect(value.fields.complete)
+
+    check(names.traverse(env)) and
+      check(names.map(env).sequence) and
+      check(names.traverseVoid(env)) and
+      check(names.toVector.traverse(env))
+  }
+
   test("typeName.alternatives") {
     val timeout =
       env("TIMEOUT").as[FiniteDuration].or(env("TIMEOUT_SECONDS").as[Int].map(_.seconds))
