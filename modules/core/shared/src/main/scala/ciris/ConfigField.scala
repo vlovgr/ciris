@@ -38,7 +38,7 @@ sealed abstract class ConfigField {
   def defaultRedacted: Boolean
 
   /**
-    * Returns the keys which all have to be missing
+    * Returns the keys which have to be missing
     * for the default value to be used.
     */
   def defaultKeys: List[ConfigKey]
@@ -69,6 +69,12 @@ sealed abstract class ConfigField {
   def conditions: List[ConfigCondition]
 
   /**
+    * Returns the conditions for when the default value
+    * is used, if not all default keys have to be missing.
+    */
+  private[ciris] def defaultConditions: List[ConfigCondition]
+
+  /**
     * Returns `true` if the field is part of a combination
     * of values used as an alternative with `or` or `alt`,
     * when there is no default for the alternatives.
@@ -84,6 +90,7 @@ private[ciris] object ConfigField {
     defaultValue: Option[String],
     defaultRedacted: Boolean,
     defaultKeys: List[ConfigKey],
+    defaultConditions: List[ConfigCondition],
     defaultEncoded: Boolean,
     optional: Boolean,
     secret: Boolean,
