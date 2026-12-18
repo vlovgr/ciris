@@ -34,11 +34,17 @@ sealed abstract class ConfigCondition {
 }
 
 private[ciris] object ConfigCondition {
+
+  /**
+    * Condition which holds when all keys of any
+    * of the `missing` groups are missing.
+    */
   final case class ConfigConditionImpl(
     keys: List[ConfigKey],
     values: List[String],
     description: String,
-    markdown: String
+    markdown: String,
+    missing: List[List[ConfigKey]]
   ) extends ConfigCondition {
     override final def toString: String =
       s"ConfigCondition($description)"

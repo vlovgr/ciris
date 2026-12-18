@@ -455,7 +455,7 @@ object ConfigFieldsSuite extends FunSuite {
         """|| Key                      | Type     | Default | Required |
            || ------------------------ | -------- | ------- | -------- |
            || Environment variable `A` | `String` | `x`     | No¹      |
-           || Environment variable `B` | `String` | `z`     |          |
+           || Environment variable `B` | `String` | `z`     | No¹      |
            |
            |¹ Defaults to `y` when environment variable `A` and `B` are missing."""
       ) and
@@ -536,7 +536,7 @@ object ConfigFieldsSuite extends FunSuite {
         """|| Key                      | Type     | Default | Required |
            || ------------------------ | -------- | ------- | -------- |
            || Environment variable `A` | `String` | `w`     | No¹,²    |
-           || Environment variable `C` | `String` |         | No¹      |
+           || Environment variable `C` | `String` |         | No¹,²    |
            || Environment variable `B` | `String` | `y2`³   | No³      |
            |
            |¹ Defaults to `x` when environment variable `A` and `C` are missing.
@@ -550,6 +550,20 @@ object ConfigFieldsSuite extends FunSuite {
         """|| Key                      | Type     | Default |
            || ------------------------ | -------- | ------- |
            || Environment variable `A` | `String` | `y1`    |"""
+      ) and
+      checkMarkdown(
+        alternative,
+        """|| Key                      | Type     | Default | Required |
+           || ------------------------ | -------- | ------- | -------- |
+           || Environment variable `A` | `String` |         | No¹,²    |
+           || Environment variable `C` | `String` |         | No¹,²    |
+           || Environment variable `B` | `String` | `z`³    | No³      |
+           |
+           |¹ Defaults to `(a,c)` when either environment variable `A` or `C` is missing.
+           |
+           |² Defaults to `(x,y)` when either environment variable `A` or `C` is missing and environment variable `B` is missing.
+           |
+           |³ Only when either environment variable `A` or `C` is missing and environment variable `B` is missing."""
       ) and
       expect.eql(List(List("(a,c)", "(x,y)"), Nil, List("z")), values(alternative)) and
       expect.eql(List(List("(x,y)"), Nil), values(replaced))
