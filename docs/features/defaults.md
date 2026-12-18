@@ -18,7 +18,7 @@ For a brief introduction to defaults, see the [introduction](../introduction.md#
 
 ## Compositions
 
-Default values will only be used if the value is missing. If the value is a composition of multiple values, the default will only be used if all of them are missing. Additionally, later defaults override any earlier defined defaults. This behaviour enables us to specify a default for a composition of values.
+Default values will only be used if the value is missing. If the value is a composition of multiple values loaded in parallel, like with `parMapN`, the default will only be used if all of them are missing. Values loaded sequentially, like with `mapN`, stop loading at the first missing value, so the default is used if the first value is missing. Additionally, later defaults override any earlier defined defaults. This behaviour enables us to specify a default for a composition of values.
 
 ```scala mdoc:silent
 final case class ApiConfig(port: Int, timeout: Option[Duration])
