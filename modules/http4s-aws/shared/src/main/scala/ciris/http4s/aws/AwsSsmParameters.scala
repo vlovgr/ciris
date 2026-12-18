@@ -63,7 +63,7 @@ object AwsSsmParameters {
     * Requests will be signed using credentials from the
     * provided `CredentialsProvider` and the target `Region`.
     *
-    * There is a default retry policy is in place to avoid
+    * A default retry policy is in place to avoid
     * intermittent issues when fetching parameter values.
     */
   def apply[F[_]: Temporal: Hashing](
@@ -98,7 +98,7 @@ object AwsSsmParameters {
     * Requests will be signed using credentials from the
     * provided `CredentialsProvider` and the target `Region`.
     *
-    * There is a default retry policy is in place to avoid
+    * A default retry policy is in place to avoid
     * intermittent issues when fetching parameter values.
     */
   def fromClient[F[_]: Temporal: Hashing](
@@ -137,7 +137,7 @@ object AwsSsmParameters {
     * The provided `Client` is responsible for signing
     * requests using credentials and the target `Region`.
     *
-    * There is a default retry policy is in place to avoid
+    * A default retry policy is in place to avoid
     * intermittent issues when fetching parameter values.
     */
   def fromSigningClient[F[_]: Temporal](

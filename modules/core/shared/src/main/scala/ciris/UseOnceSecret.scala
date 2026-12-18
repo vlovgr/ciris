@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
   *
   * [[ConfigValue#useOnceSecret]] can be used to wrap a
   * value in [[UseOnceSecret]], while also redacting
-  * sentitive details from errors.
+  * sensitive details from errors.
   */
 sealed abstract class UseOnceSecret {
 

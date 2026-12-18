@@ -3,7 +3,7 @@
 In the introduction we briefly cover how to define an example configuration.
 
 1. We start by loading environment variables and system properties.
-2. Then we decode values to specfic types and handle secret values.
+2. Then we decode values to specific types and handle secret values.
 3. We combine values into larger configurations with error accumulation.
 4. Next, we branch on values to load remaining configuration differently.
 5. Finally, we take a look at loading and describing the configuration.

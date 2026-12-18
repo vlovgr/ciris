@@ -20,7 +20,7 @@ import ciris.internal.digest.sha1Hex
   * underlying configuration value is available as [[Secret#value]].
   *
   * [[ConfigValue#secret]] can be used to wrap a value in [[Secret]],
-  * while also redacting sentitive details from errors.
+  * while also redacting sensitive details from errors.
   *
   * @example {{{
   * scala> val secret = Secret(123)
