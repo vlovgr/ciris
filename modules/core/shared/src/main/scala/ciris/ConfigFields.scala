@@ -182,6 +182,7 @@ private[ciris] object ConfigFields {
       description = context.description,
       typeName = context.typeName,
       defaultValue = default.flatMap(pending => text(pending.value)),
+      defaultRedacted = context.secret && context.default.exists(_.value != Absent),
       defaultKeys = context.default.map(_.keys).getOrElse(Nil),
       defaultEncoded = default.exists(pending => encoded(pending.value)),
       optional = context.optional || context.default.isDefined,
@@ -214,9 +215,14 @@ private[ciris] object ConfigFields {
         val walked = f(inner.copy(default = None, optional = true))
         walked.fields match {
           case first :: rest =>
-            val value = if (first.secret) None else text(default.value)
+            val redacted = walked.fields.exists(_.secret)
             val grouped =
-              first.copy(defaultValue = value, defaultKeys = default.keys, defaultEncoded = false)
+              first.copy(
+                defaultValue = if (redacted) None else text(default.value),
+                defaultRedacted = redacted && default.value != Absent,
+                defaultKeys = default.keys,
+                defaultEncoded = false
+              )
             walked.copy(fields = grouped :: rest)
           case Nil =>
             walked
@@ -285,6 +291,9 @@ private[ciris] object ConfigFields {
           description = fields.flatMap(_.description).headOption,
           typeName = if (typeNames.isEmpty) None else Some(typeNames.mkString(" or ")),
           defaultValue = if (secret) None else default.flatMap(_.defaultValue),
+          defaultRedacted = default.exists { field =>
+            field.defaultRedacted || (secret && field.defaultValue.isDefined)
+          },
           defaultKeys = default.map(field => (keys ++ field.defaultKeys).distinct).getOrElse(Nil),
           defaultEncoded = !secret && default.exists(_.defaultEncoded),
           optional = fields.exists(_.optional),
@@ -473,7 +482,8 @@ private[ciris] object ConfigFields {
 
   private def renderTable(fields: List[ConfigField], first: Int): (String, List[String]) = {
     def split(field: ConfigField): Boolean =
-      field.defaultValue.isDefined && field.defaultKeys.toSet != field.keys.toSet
+      (field.defaultValue.isDefined || field.defaultRedacted) &&
+        field.defaultKeys.toSet != field.keys.toSet
 
     val splits = fields.filter(split).map(_.defaultKeys).distinct
     val footnotes = splits.zipWithIndex.map { case (keys, index) => (keys, first + index) }.toMap
@@ -485,7 +495,8 @@ private[ciris] object ConfigFields {
         "Type" -> fields.map(field => field.typeName.fold("")(typeCell)),
         "Default" -> fields.map { field =>
           val footnote = if (split(field)) footnotes.get(field.defaultKeys) else None
-          field.defaultValue.fold("")(code) + footnote.fold("")(superscript)
+          val default = if (field.defaultRedacted) "Redacted" else field.defaultValue.fold("")(code)
+          default + footnote.fold("")(superscript)
         },
         "Required" -> fields.map(field => if (field.optional) "" else "Yes"),
         "Secret" -> fields.map(field => if (field.secret) "Yes" else "")

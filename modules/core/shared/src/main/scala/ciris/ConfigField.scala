@@ -27,9 +27,15 @@ sealed abstract class ConfigField {
   def typeName: Option[String]
 
   /**
-    * Returns the default value, unless the field is secret.
+    * Returns the default value, unless it is redacted.
     */
   def defaultValue: Option[String]
+
+  /**
+    * Returns `true` if the field has a default value
+    * which is redacted; otherwise `false`.
+    */
+  def defaultRedacted: Boolean
 
   /**
     * Returns the keys which all have to be missing
@@ -76,6 +82,7 @@ private[ciris] object ConfigField {
     description: Option[String],
     typeName: Option[String],
     defaultValue: Option[String],
+    defaultRedacted: Boolean,
     defaultKeys: List[ConfigKey],
     defaultEncoded: Boolean,
     optional: Boolean,
@@ -86,7 +93,9 @@ private[ciris] object ConfigField {
     override final def toString: String = {
       val described = description.map(text => s"description = $text").toList
       val decoded = typeName.map(name => s"type = $name").toList
-      val default = defaultValue.map(value => s"default = $value").toList
+      val default =
+        if (defaultRedacted) List("default redacted")
+        else defaultValue.map(value => s"default = $value").toList
       val required = if (optional) Nil else List("required")
       val sensitive = if (secret) List("secret") else Nil
       val when = conditions.map(condition => s"when ${condition.description}")
