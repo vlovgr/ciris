@@ -425,7 +425,7 @@ private[ciris] object ConfigFields {
 
   private def valueCondition(keys: List[ConfigKey], values: List[String]): ConfigCondition =
     condition(keys, values) { format =>
-      s"${subject(keys, format)} is ${values.map(format.value).mkString(" or ")}"
+      s"${subject(keys, format)} is ${values.map(format.code).mkString(" or ")}"
     }
 
   private def missingCondition(keys: List[ConfigKey]): ConfigCondition =
@@ -462,7 +462,30 @@ private[ciris] object ConfigFields {
     }
 
   private def describe(keys: List[ConfigKey], format: Format, conjunction: String): String =
-    join(keys.map(key => uncapitalize(format.key(key))), conjunction)
+    join(keyParts(keys, format), conjunction)
+
+  private def keyParts(keys: List[ConfigKey], format: Format): List[String] = {
+    val all = keys.toVector
+
+    def kind(index: Int): Option[(String, String)] =
+      all.lift(index).collect {
+        case key: ConfigKey.Named if key.prefix.nonEmpty => (key.prefix, key.suffix)
+      }
+
+    all.indices.toList.map { index =>
+      def same(other: Int): Boolean = kind(index).isDefined && kind(other) == kind(index)
+
+      all(index) match {
+        case key: ConfigKey.Named =>
+          val prefix = if (same(index - 1)) "" else format.text(key.prefix)
+          val suffix = if (same(index + 1)) "" else format.text(key.suffix)
+          val part = prefix + format.code(key.name) + suffix
+          if (prefix.isEmpty) part else uncapitalize(part)
+        case key =>
+          uncapitalize(format.text(key.description))
+      }
+    }
+  }
 
   private def join(parts: List[String], conjunction: String): String =
     parts match {
@@ -470,13 +493,13 @@ private[ciris] object ConfigFields {
       case parts                         => parts.mkString
     }
 
-  private final case class Format(key: ConfigKey => String, value: String => String)
+  private final case class Format(text: String => String, code: String => String)
 
   private val plain: Format =
-    Format(_.description, identity)
+    Format(identity, identity)
 
   private val markdown: Format =
-    Format(markdownKey, code)
+    Format(escapeText, code)
 
   private def render(value: Any): String =
     value match {
@@ -573,18 +596,9 @@ private[ciris] object ConfigFields {
   }
 
   private def keysCell(keys: List[ConfigKey]): String =
-    keys.map(markdownKey) match {
-      case first :: rest =>
-        (first.capitalize :: rest.map(uncapitalize)).mkString(" or ")
-      case Nil => ""
-    }
-
-  private def markdownKey(key: ConfigKey): String =
-    key match {
-      case key: ConfigKey.Named =>
-        escapeText(key.prefix) + code(key.name) + escapeText(key.suffix)
-      case key =>
-        escapeText(key.description)
+    keyParts(keys, markdown) match {
+      case first :: rest => (first.capitalize :: rest).mkString(" or ")
+      case Nil           => ""
     }
 
   private def singleLine(text: String): String =
