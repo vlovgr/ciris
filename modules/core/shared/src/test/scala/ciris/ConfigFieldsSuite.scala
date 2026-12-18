@@ -63,7 +63,7 @@ object ConfigFieldsSuite extends FunSuite {
          || Environment variable `C` | `String` | Yes      |
          || Environment variable `D` | `String` | Yes      |
          |
-         |When environment variable `B` is missing and either environment variable `C` or environment variable `D` is missing:
+         |When environment variable `B` is missing and either environment variable `C` or `D` is missing:
          |
          || Key                      | Type     | Required |
          || ------------------------ | -------- | -------- |
@@ -82,7 +82,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `API_HOST` | `String` | Yes      |
            || Environment variable `API_PORT` | `String` | Yes      |
            |
-           |When either environment variable `API_HOST` or environment variable `API_PORT` is missing:
+           |When either environment variable `API_HOST` or `API_PORT` is missing:
            |
            || Key                            | Type     | Required |
            || ------------------------------ | -------- | -------- |
@@ -90,8 +90,7 @@ object ConfigFieldsSuite extends FunSuite {
       )
 
     val keys = List(ConfigKey.env("API_HOST"), ConfigKey.env("API_PORT"))
-    val description =
-      "either environment variable API_HOST or environment variable API_PORT is missing"
+    val description = "either environment variable API_HOST or API_PORT is missing"
     val conditions = value.fields.toList.map(_.conditions.map(c => (c.keys, c.description)))
     markdown and expect.eql(List(Nil, Nil, List((keys, description))), conditions)
   }
@@ -104,8 +103,8 @@ object ConfigFieldsSuite extends FunSuite {
     def conditions[A](value: ConfigValue[Effect, A]): List[List[String]] =
       value.fields.toList.map(_.conditions.map(_.description))
 
-    val all = List("environment variable A and environment variable B are missing")
-    val any = List("either environment variable A or environment variable B is missing")
+    val all = List("environment variable A and B are missing")
+    val any = List("either environment variable A or B is missing")
     expect.eql(List(Nil, Nil, all, all), conditions(inner)) and
       expect.eql(List(Nil, Nil, any, any), conditions(outer))
   }
@@ -292,7 +291,7 @@ object ConfigFieldsSuite extends FunSuite {
          || Environment variable `API_PORT` | `Int`    | `(9000,localhost)`¹ |
          || Environment variable `API_HOST` | `String` |                     |
          |
-         |¹ Only when environment variable `API_PORT` and environment variable `API_HOST` are missing."""
+         |¹ Only when environment variable `API_PORT` and `API_HOST` are missing."""
     )
   }
 
@@ -309,7 +308,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `API_PORT` | `Int`    | `9000`¹      |
            || Environment variable `API_HOST` | `String` | `localhost`¹ |
            |
-           |¹ Only when environment variable `API_PORT` and environment variable `API_HOST` are missing."""
+           |¹ Only when environment variable `API_PORT` and `API_HOST` are missing."""
       )
 
     val fields = value.fields.toList
@@ -369,7 +368,7 @@ object ConfigFieldsSuite extends FunSuite {
          || Environment variable `API_PORT`    | `Int`            | `3000`¹       |
          || Environment variable `API_TIMEOUT` | `FiniteDuration` | `20 seconds`¹ |
          |
-         |¹ Only when environment variable `API_PORT` and environment variable `API_TIMEOUT` are missing."""
+         |¹ Only when environment variable `API_PORT` and `API_TIMEOUT` are missing."""
     )
   }
 
@@ -387,7 +386,7 @@ object ConfigFieldsSuite extends FunSuite {
          || Environment variable `B` | `Int`    | `1`¹      |        |
          || Environment variable `C` | `String` | Redacted¹ | Yes    |
          |
-         |¹ Only when environment variable `A`, environment variable `B` and environment variable `C` are missing."""
+         |¹ Only when environment variable `A`, `B` and `C` are missing."""
     )
   }
 
@@ -521,6 +520,26 @@ object ConfigFieldsSuite extends FunSuite {
     )
   }
 
+  test("key.combined") {
+    def parameter(name: String): ConfigValue[Effect, String] =
+      ConfigValue.missing(ConfigKey.named("parameter", name, "from AWS SSM"))
+
+    val value =
+      (env("A"), prop("b"), env("C"), parameter("d"), parameter("e")).parTupled
+        .or(env("F").map(f => (f, f, f, f, f)))
+
+    val description =
+      "environment variable A, system property b, environment variable C, parameter d and e from AWS SSM are missing"
+
+    checkMarkdown(
+      parameter("d").or(parameter("e")),
+      """|| Key                               | Required |
+         || --------------------------------- | -------- |
+         || Parameter `d` or `e` from AWS SSM | Yes      |"""
+    ) and
+      expect.eql(List(description), value.fields.toList.last.conditions.map(_.description))
+  }
+
   test("key.escape") {
     val flag = ConfigValue.missing[Boolean](ConfigKey("key [a] *b* _c_ `d` \\e |f"))
 
@@ -636,7 +655,7 @@ object ConfigFieldsSuite extends FunSuite {
          || Environment variable `API_HOST` | `String` | Yes      |
          || Environment variable `API_PORT` | `String` | Yes      |
          |
-         |When environment variable `API_HOST` and environment variable `API_PORT` are missing:
+         |When environment variable `API_HOST` and `API_PORT` are missing:
          |
          || Key                            | Type     | Required |
          || ------------------------------ | -------- | -------- |
@@ -750,7 +769,7 @@ object ConfigFieldsSuite extends FunSuite {
       """|# A=
          |# B=
          |
-         |# When environment variable A and environment variable B are missing:
+         |# When environment variable A and B are missing:
          |# C=
          |# D=""".stripMargin,
       first.or(second).fields.renderEnvFile
@@ -974,7 +993,7 @@ object ConfigFieldsSuite extends FunSuite {
          || Environment variable `DB_USER`     | `String` | Redacted¹ |        |
          || Environment variable `DB_PASSWORD` | `String` |           | Yes    |
          |
-         |¹ Only when environment variable `DB_USER` and environment variable `DB_PASSWORD` are missing."""
+         |¹ Only when environment variable `DB_USER` and `DB_PASSWORD` are missing."""
 
     checkMarkdown(mapped, expected) and
       checkMarkdown(tupled, expected) and
@@ -985,7 +1004,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `DB_USER`     | `String` | `admin`¹  |        |
            || Environment variable `DB_PASSWORD` | `String` | Redacted¹ | Yes    |
            |
-           |¹ Only when environment variable `DB_USER` and environment variable `DB_PASSWORD` are missing."""
+           |¹ Only when environment variable `DB_USER` and `DB_PASSWORD` are missing."""
       ) and
       expect.eql(List(None, None), mapped.fields.toList.map(_.defaultValue)) and
       expect.eql(List(None, None), tupled.fields.toList.map(_.defaultValue)) and
@@ -1044,9 +1063,9 @@ object ConfigFieldsSuite extends FunSuite {
       expect.eql(List(Some("FiniteDuration or Int")), typeNames(timeout)) and
       checkMarkdown(
         timeout,
-        """|| Key                                                                      | Type                      | Required |
-           || ------------------------------------------------------------------------ | ------------------------- | -------- |
-           || Environment variable `TIMEOUT` or environment variable `TIMEOUT_SECONDS` | `FiniteDuration` or `Int` | Yes      |"""
+        """|| Key                                                 | Type                      | Required |
+           || --------------------------------------------------- | ------------------------- | -------- |
+           || Environment variable `TIMEOUT` or `TIMEOUT_SECONDS` | `FiniteDuration` or `Int` | Yes      |"""
       )
   }
 
