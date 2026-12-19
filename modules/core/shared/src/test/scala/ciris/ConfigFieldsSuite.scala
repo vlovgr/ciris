@@ -1422,6 +1422,57 @@ object ConfigFieldsSuite extends FunSuite {
       checkMarkdown(env("A").or(ConfigValue.default("x")).or(prop("b").default("y")), expected)
   }
 
+  test("or.default.encoded") {
+    val value =
+      env("A")
+        .as[Long]
+        .imap(_.millis)(_.toMillis)
+        .or(env("B").as[FiniteDuration])
+        .default(10.seconds)
+
+    checkMarkdown(
+      value,
+      """|| Key                      | Type   | Required |
+         || ------------------------ | ------ | -------- |
+         || Environment variable `A` | `Long` | No¹      |
+         |
+         |¹ Defaults to `10000` when environment variable `A` and `B` are missing.
+         |
+         |When environment variable `A` is missing:
+         |
+         || Key                      | Type             | Required |
+         || ------------------------ | ---------------- | -------- |
+         || Environment variable `B` | `FiniteDuration` | No²      |
+         |
+         |² Defaults to `10 seconds` when environment variable `A` and `B` are missing."""
+    ) and
+      expect.eql(
+        "A=10000\n\n# When environment variable A is missing:\nB=10 seconds",
+        value.fields.renderEnvFile
+      )
+  }
+
+  test("or.default.mapped") {
+    val value = env("A").or(env("B").default("b").map(b => s"$b/c"))
+
+    checkMarkdown(
+      value,
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No       |
+         |
+         |When environment variable `A` is missing:
+         |
+         || Key                      | Type     | Default | Required |
+         || ------------------------ | -------- | ------- | -------- |
+         || Environment variable `B` | `String` | `b`     | No       |"""
+    ) and
+      expect.eql(
+        "# A=\n\n# When environment variable A is missing:\nB=b",
+        value.fields.renderEnvFile
+      )
+  }
+
   test("or.defaults") {
     val alternative = (env("B"), env("C")).parMapN(_ + _)
 

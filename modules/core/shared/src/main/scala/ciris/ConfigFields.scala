@@ -330,16 +330,16 @@ private[ciris] object ConfigFields {
       case (None, _) =>
         val own = others.map(walk(_, context.copy(default = None)))
         val complete = own.forall(_.complete)
+        lazy val merged =
+          if (context.default.nonEmpty) others.map(walk(_, context))
+          else
+            own.lastIndexWhere(_.fields.exists(_.defaults.nonEmpty)) match {
+              case -1    => own
+              case index => own.updated(index, walk(others(index), context, root))
+            }
 
-        if (single(own, context)) {
-          val walked =
-            if (context.default.nonEmpty) others.map(walk(_, context))
-            else
-              own.lastIndexWhere(_.fields.exists(_.defaults.nonEmpty)) match {
-                case -1    => own
-                case index => own.updated(index, walk(others(index), context, root))
-              }
-          Walked(merge(walked.flatMap(_.fields), context).toList, complete)
+        if (single(own, context) && mergeable(others, merged, context)) {
+          Walked(merge(merged.flatMap(_.fields), context).toList, complete)
         } else {
           val described = context.copy(default = context.default.map(_.copy(combined = true)))
           val overriding = others.zip(own).map { case (node, own) => overrides(node, own) }
@@ -590,6 +590,35 @@ private[ciris] object ConfigFields {
     walked.forall { walked =>
       walked.fields.lengthCompare(1) <= 0 &&
       walked.fields.forall(_.conditions == context.conditions)
+    }
+
+  private def mergeable(
+    others: List[ConfigNode],
+    walked: List[Walked],
+    context: Context
+  ): Boolean = {
+    def consistent(alternatives: List[Walked]): Boolean =
+      alternatives
+        .flatMap(_.fields)
+        .map(_.defaults.lastOption.map(default => (default.value, default.encoded)))
+        .distinct
+        .lengthCompare(1) <= 0
+
+    val index = walked.lastIndexWhere(_.fields.exists(_.defaults.nonEmpty))
+    if (walked.exists(_.fields.exists(_.secret))) true
+    else if (context.default.nonEmpty) consistent(walked)
+    else if (index < 0 || !walked(index).fields.exists(_.defaults.exists(_.value.isDefined))) true
+    else
+      topDefault(others(index)).exists { value =>
+        consistent(others.map(walk(_, context.copy(default = Some(Pending(value, Nil))))))
+      }
+  }
+
+  private def topDefault(node: ConfigNode): Option[Any] =
+    node match {
+      case ConfigNode.Default(value, _)  => Some(value)
+      case ConfigNode.Described(_, node) => topDefault(node)
+      case _                             => None
     }
 
   private def unloadedConditions(node: ConfigNode): List[ConfigCondition] =
