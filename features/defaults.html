@@ -228,7 +228,7 @@
         <p>For a brief introduction to defaults, see the <a href="../introduction.html#combining-values">introduction</a>.</p>
         
         <h2 id="compositions" class="section"><a class="anchor-link left" href="#compositions"><i class="icofont-laika link">&#xef71;</i></a>Compositions</h2>
-        <p>Default values will only be used if the value is missing. If the value is a composition of multiple values, the default will only be used if all of them are missing. Additionally, later defaults override any earlier defined defaults. This behaviour enables us to specify a default for a composition of values.</p>
+        <p>Default values will only be used if the value is missing. If the value is a composition of multiple values loaded in parallel, like with <code>parMapN</code>, the default will only be used if all of them are missing. Values loaded sequentially, like with <code>mapN</code>, stop loading at the first missing value, so the default is used if the first value is missing. Additionally, later defaults override any earlier defined defaults. This behaviour enables us to specify a default for a composition of values.</p>
         <pre class="keep-together pdf epub"><code class="nohighlight"><span class="keyword">final</span><span> </span><span class="keyword">case</span><span> </span><span class="keyword">class</span><span> </span><span class="type-name">ApiConfig</span><span>(</span><span class="identifier">port</span><span>: </span><span class="type-name">Int</span><span>, </span><span class="identifier">timeout</span><span>: </span><span class="type-name">Option</span><span>[</span><span class="type-name">Duration</span><span>])
 
 (

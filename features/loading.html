@@ -232,10 +232,10 @@
         <h2 id="effect-types" class="section"><a class="anchor-link left" href="#effect-types"><i class="icofont-laika link">&#xef71;</i></a>Effect Types</h2>
         <p>The <code>Effect</code> type means the configuration value can be used with any effect type (with an <code>Async</code> instance). If we&#39;re working with a concrete effect type (e.g. <code>IO</code>) or an abstract effect type (i.e. <code>F[_]</code>), we can specify the return type explicitly or use <code>covary</code> in case we want to fix the effect type.</p>
         <pre class="keep-together pdf epub"><code class="nohighlight"><span class="identifier">port</span><span>: </span><span class="type-name">ConfigValue</span><span>[</span><span class="type-name">IO</span><span>, </span><span class="type-name">Int</span><span>]
-</span><span class="comment">// res0: ConfigValue[[A &gt;: Nothing &lt;: Any] =&gt; IO[A], Int] = ConfigValue$872166214
+</span><span class="comment">// res0: ConfigValue[[A &gt;: Nothing &lt;: Any] =&gt; IO[A], Int] = ConfigValue$283830986
 </span><span>
 </span><span class="identifier">port</span><span>.</span><span class="identifier">covary</span><span>[</span><span class="type-name">IO</span><span>]
-</span><span class="comment">// res1: ConfigValue[[A &gt;: Nothing &lt;: Any] =&gt; IO[A], Int] = ConfigValue$872166214</span></code></pre>
+</span><span class="comment">// res1: ConfigValue[[A &gt;: Nothing &lt;: Any] =&gt; IO[A], Int] = ConfigValue$283830986</span></code></pre>
 
         
 
