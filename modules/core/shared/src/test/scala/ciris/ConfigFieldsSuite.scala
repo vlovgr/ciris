@@ -1647,6 +1647,49 @@ object ConfigFieldsSuite extends FunSuite {
       )
   }
 
+  test("or.defaults.tupled") {
+    val value =
+      (env("A").as[Int].default(8080), default(10.seconds))
+        .parMapN(ApiConfig.apply)
+        .or((env("B").as[Int], env("C").as[FiniteDuration]).parMapN(ApiConfig.apply))
+
+    checkMarkdown(
+      value,
+      """|| Key                      | Type  | Required |
+         || ------------------------ | ----- | -------- |
+         || Environment variable `A` | `Int` | No¹      |
+         |
+         |¹ Defaults to `8080` when environment variable `A`, `B` and `C` are missing.
+         |
+         |When environment variable `A` is missing:
+         |
+         || Key                      | Type             | Required |
+         || ------------------------ | ---------------- | -------- |
+         || Environment variable `B` | `Int`            | No²      |
+         || Environment variable `C` | `FiniteDuration` | No²      |
+         |
+         |² Only when environment variable `B` and `C` are missing."""
+    ) and
+      expect.eql(
+        "# A=8080\n\n# When environment variable A is missing:\n# B=\n# C=",
+        value.fields.renderEnvFile
+      ) and
+      checkMarkdown(
+        (env("A").default("a"), default("b"), default("c")).mapN(_ + _ + _).alt(env("D")),
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No¹      |
+           |
+           |¹ Defaults to `a` when environment variable `A` and `D` are missing.
+           |
+           |When environment variable `A` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `D` | `String` | No       |"""
+      )
+  }
+
   test("or.defaults.overridden") {
     val alternative = (env("B"), env("C")).parMapN(_ + _)
 

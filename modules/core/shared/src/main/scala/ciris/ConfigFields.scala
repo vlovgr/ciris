@@ -171,13 +171,11 @@ private[ciris] object ConfigFields {
               )
             )
           case _ =>
-            grouped(context, combined = false) { context =>
-              combine(List(walk(left, context), walk(right, context)))
-            }
+            grouped(context, combined = false)(components(List(left, right), _, root))
         }
 
       case ConfigNode.Product(nodes, _) =>
-        grouped(context, combined = false)(context => combine(nodes.map(walk(_, context))))
+        grouped(context, combined = false)(components(nodes, _, root))
 
       case ConfigNode.Select(condition, whenLeft) =>
         grouped(context, combined = true)(select(condition, whenLeft, _))
@@ -241,6 +239,17 @@ private[ciris] object ConfigFields {
     groups.nonEmpty && groups.forall { keys =>
       missingGroups(condition).exists(_.forall(keys.contains))
     }
+
+  private def components(
+    nodes: List[ConfigNode],
+    context: Context,
+    root: Pending => Pending
+  ): Walked =
+    combine(nodes.zipWithIndex.map { case (node, index) =>
+      val siblings = nodes.patch(index, Nil, 1)
+      val constant = siblings.forall(sibling => keysOf(sibling).isEmpty && defaulted(sibling))
+      walk(node, context, if (constant) root else identity)
+    })
 
   private def part(node: ConfigNode, context: Context, pending: Pending): Walked = {
     val own = walk(node, context.copy(default = None))
