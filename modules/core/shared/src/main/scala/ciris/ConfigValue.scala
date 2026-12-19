@@ -326,11 +326,14 @@ sealed abstract class ConfigValue[+F[_], A] {
     new ConfigValue[G, B] {
       override final def to[H[x] >: G[x]](implicit H: Async[H]): Resource[H, ConfigEntry[B]] =
         self.to[H].flatMap {
+          case Default(ConfigError.Empty, a) =>
+            f(a).to[H]
+
           case Default(e1, a) =>
             f(a).to[H].map {
-              case Default(e2, b)           => Default(e1.and(e2), b)
-              case failed @ Failed(_)       => failed
-              case loaded @ Loaded(_, _, _) => loaded
+              case Default(e2, b)     => Default(e1.and(e2), b)
+              case failed @ Failed(_) => failed
+              case Loaded(e2, _, b)   => Loaded(e2, None, b)
             }
 
           case failed @ Failed(_) =>

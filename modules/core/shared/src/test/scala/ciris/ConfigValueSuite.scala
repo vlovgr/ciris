@@ -104,6 +104,7 @@ object ConfigValueSuite extends SimpleIOSuite with Checkers with Generators {
       ("default >> failed", default, failed, failed),
       ("default >> loaded", default, loaded, loaded),
       ("default >> missing", default, missing, missing),
+      ("default2 >> loaded", default2, loaded, loadedWith(loadedError, None, loadedValue)),
       ("failed >> default", failed, default, failed),
       ("failed >> failed", failed, failed2, failed),
       ("failed >> loaded", failed, loaded, failed),
@@ -666,6 +667,13 @@ object ConfigValueSuite extends SimpleIOSuite with Checkers with Generators {
 
   test("ConfigValue.flatMap.default >> missing") {
     check(default >> missing, missing)
+  }
+
+  test("ConfigValue.flatMap.default2 >> loaded") {
+    check(
+      default2 >> loaded,
+      loadedWith(loadedError, None, loadedValue)
+    )
   }
 
   test("ConfigValue.flatMap.failed >> default") {
