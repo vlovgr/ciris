@@ -340,7 +340,7 @@ private[ciris] object ConfigFields {
         val own = others.map(walk(_, context.copy(default = None)))
         val complete = own.forall(_.complete)
         lazy val merged =
-          if (context.default.nonEmpty) others.map(walk(_, context))
+          if (context.default.nonEmpty) others.map(walk(_, context, withoutValue))
           else
             own.lastIndexWhere(_.fields.exists(_.defaults.nonEmpty)) match {
               case -1    => own
@@ -357,7 +357,7 @@ private[ciris] object ConfigFields {
             if (context.default.nonEmpty) None
             else others.indices.dropRight(1).reverse.find(overriding).filterNot(overridden)
           val walked =
-            if (context.default.nonEmpty) others.map(walk(_, described))
+            if (context.default.nonEmpty) others.map(walk(_, described, withoutValue))
             else
               others.indices.toList.map { index =>
                 if (earlier.contains(index))
@@ -366,7 +366,7 @@ private[ciris] object ConfigFields {
                     context,
                     laterDefault(others, index, skipPartial).andThen(root)
                   )
-                else if (overridden(index)) walk(others(index), context, _.copy(value = Absent))
+                else if (overridden(index)) walk(others(index), context, withoutValue)
                 else if (overriding(index)) walk(others(index), context, root)
                 else own(index)
               }
@@ -406,6 +406,9 @@ private[ciris] object ConfigFields {
         }
     }
   }
+
+  private val withoutValue: Pending => Pending =
+    _.copy(value = Absent)
 
   private def laterDefault(
     others: List[ConfigNode],
