@@ -448,20 +448,10 @@ private[ciris] object ConfigFields {
         conjunction(
           missing ++ unloadedConditions(last).filterNot(missingGroups(_) == List(lastKeys))
         )
-    defaultOf(root(Pending(defaultValue(node), lastKeys, conditions, combined = true)), secret)
+    val value = topDefault(node).getOrElse(Absent)
+    defaultOf(root(Pending(value, lastKeys, conditions, combined = true)), secret)
       .copy(encoded = false)
   }
-
-  private def defaultValue(node: ConfigNode): Any =
-    node match {
-      case ConfigNode.Default(value, _)  => value
-      case ConfigNode.As(_, node)        => defaultValue(node)
-      case ConfigNode.Described(_, node) => defaultValue(node)
-      case ConfigNode.Secret(node)       => defaultValue(node)
-      case ConfigNode.Mapped(node)       => defaultValue(node)
-      case ConfigNode.IMap(_, node)      => defaultValue(node)
-      case _                             => Absent
-    }
 
   private def alternativeDefault(
     node: ConfigNode,
@@ -618,6 +608,7 @@ private[ciris] object ConfigFields {
     node match {
       case ConfigNode.Default(value, _)  => Some(value)
       case ConfigNode.Described(_, node) => topDefault(node)
+      case ConfigNode.Secret(node)       => topDefault(node)
       case _                             => None
     }
 
