@@ -56,7 +56,7 @@ Each field lists the keys in the order they are tried, the type, the default, an
 
 Configurations from `cases`, `ifS`, `whenS`, and `select` are rendered as separate tables, with the conditions for when they are used. Branches without keys, like `default(9000)` above, are left out, since there is nothing to configure.
 
-Defaults for a combination of values are shown in footnotes, since they are only used when all values are missing, or with `alt`, when any of them is missing. Using `parImapN`, the default is split into a default for each value, as explained for [defaults](defaults.md#compositions). When a value has its own default, it is listed before the split default.
+Defaults for a combination of values are shown in footnotes, describing which of the values have to be missing for the default to be used. Using `parImapN`, the default is split into a default for each value, as explained for [defaults](defaults.md#compositions). When a value has its own default, it is listed before the split default.
 
 ## Descriptions
 
