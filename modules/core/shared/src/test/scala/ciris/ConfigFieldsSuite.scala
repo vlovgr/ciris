@@ -527,6 +527,72 @@ object ConfigFieldsSuite extends FunSuite {
     )
   }
 
+  test("cases.option") {
+    val options = None :: environments.map(Some(_))
+
+    checkMarkdown(
+      env("APP_ENV").as[Environment].option.cases(options) {
+        case None             => env("DEFAULT_PORT").as[Int]
+        case Some(Production) => env("API_PORT").as[Int]
+        case Some(_)          => ConfigValue.default(9000)
+      },
+      """|| Key                            | Type          | Required |
+         || ------------------------------ | ------------- | -------- |
+         || Environment variable `APP_ENV` | `Environment` | No       |
+         |
+         |When environment variable `APP_ENV` is missing:
+         |
+         || Key                                 | Type  | Required |
+         || ----------------------------------- | ----- | -------- |
+         || Environment variable `DEFAULT_PORT` | `Int` | Yes      |
+         |
+         |When environment variable `APP_ENV` is `Production`:
+         |
+         || Key                             | Type  | Required |
+         || ------------------------------- | ----- | -------- |
+         || Environment variable `API_PORT` | `Int` | Yes      |"""
+    ) and
+      checkMarkdown(
+        env("APP_ENV").as[Environment].option.cases(options) {
+          case None | Some(Local) => env("LOCAL_PORT").as[Int]
+          case Some(_)            => env("API_PORT").as[Int]
+        },
+        """|| Key                            | Type          | Required |
+           || ------------------------------ | ------------- | -------- |
+           || Environment variable `APP_ENV` | `Environment` | No       |
+           |
+           |When environment variable `APP_ENV` is missing or `Local`:
+           |
+           || Key                               | Type  | Required |
+           || --------------------------------- | ----- | -------- |
+           || Environment variable `LOCAL_PORT` | `Int` | Yes      |
+           |
+           |When environment variable `APP_ENV` is `Testing` or `Production`:
+           |
+           || Key                             | Type  | Required |
+           || ------------------------------- | ----- | -------- |
+           || Environment variable `API_PORT` | `Int` | Yes      |"""
+      )
+  }
+
+  test("cases.or") {
+    checkMarkdown(
+      env("APP_ENV").or(prop("app.env")).as[Environment].cases(environments) {
+        case Local | Testing => ConfigValue.default(9000)
+        case Production      => env("API_PORT").as[Int]
+      },
+      """|| Key                                                         | Type          | Required |
+         || ----------------------------------------------------------- | ------------- | -------- |
+         || Environment variable `APP_ENV` or system property `app.env` | `Environment` | Yes      |
+         |
+         |When the value of environment variable `APP_ENV` or system property `app.env` is `Production`:
+         |
+         || Key                             | Type  | Required |
+         || ------------------------------- | ----- | -------- |
+         || Environment variable `API_PORT` | `Int` | Yes      |"""
+    )
+  }
+
   test("cases.unspecified") {
     expect(!env("APP_ENV").cases(Nil)(_ => env("API_PORT")).fields.complete)
   }
@@ -2133,11 +2199,10 @@ object ConfigFieldsSuite extends FunSuite {
   }
 
   test("select") {
-    val value =
-      env("PORT").map(_.asLeft[Int]).select(env("OFFSET").map(_ => (_: String) => 1))
+    val offset = env("OFFSET").map(_ => (_: String) => 1)
 
     checkMarkdown(
-      value,
+      env("PORT").map(_.asLeft[Int]).select(offset),
       """|| Key                         | Type     | Required |
          || --------------------------- | -------- | -------- |
          || Environment variable `PORT` | `String` | Yes      |
@@ -2147,7 +2212,19 @@ object ConfigFieldsSuite extends FunSuite {
          || Key                           | Type     | Required |
          || ----------------------------- | -------- | -------- |
          || Environment variable `OFFSET` | `String` | Yes      |"""
-    )
+    ) and
+      checkMarkdown(
+        env("PORT").or(env("HTTP_PORT")).map(_.asLeft[Int]).select(offset),
+        """|| Key                                        | Type     | Required |
+           || ------------------------------------------ | -------- | -------- |
+           || Environment variable `PORT` or `HTTP_PORT` | `String` | Yes      |
+           |
+           |When selected by the value of environment variable `PORT` or `HTTP_PORT`:
+           |
+           || Key                           | Type     | Required |
+           || ----------------------------- | -------- | -------- |
+           || Environment variable `OFFSET` | `String` | Yes      |"""
+      )
   }
 
   test("suspend") {

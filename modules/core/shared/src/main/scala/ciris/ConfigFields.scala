@@ -658,6 +658,16 @@ private[ciris] object ConfigFields {
     before ++ merged ++ after.filterNot(all)
   }
 
+  private def keyConjunction(node: ConfigNode): String =
+    if (keyAlternatives(node)) "or" else "and"
+
+  private def keyAlternatives(node: ConfigNode): Boolean =
+    withoutDefault(node) match {
+      case ConfigNode.Or(nodes)  => nodes.forall(keyAlternatives)
+      case ConfigNode.Alt(nodes) => nodes.forall(keyAlternatives)
+      case node                  => keysOf(node).lengthCompare(1) <= 0
+    }
+
   private def withoutDefault(node: ConfigNode): ConfigNode =
     node match {
       case ConfigNode.As(_, node)        => withoutDefault(node)
@@ -719,9 +729,13 @@ private[ciris] object ConfigFields {
         case List((_, fields)) => fields
         case groups            =>
           val keys = keysOf(condition)
+          val conjunction = keyConjunction(condition)
           groups.flatMap { case (values, fields) =>
             val labels = values.map(label(condition, _))
-            withConditions(fields, context, List(valueCondition(keys, labels)))
+            val when =
+              if (labels.forall(_.isEmpty)) missingCondition(keys)
+              else valueCondition(keys, conjunction, labels.flatten, labels.contains(None))
+            withConditions(fields, context, List(when))
           }
       }
 
@@ -731,16 +745,24 @@ private[ciris] object ConfigFields {
     Walked(walkedCondition.fields ++ fields, complete)
   }
 
-  private def label(condition: ConfigNode, value: Any): String =
-    walk(condition, Context.initial.copy(default = Some(Pending(value, Nil)))).fields match {
-      case List(field) => field.defaults.lastOption.flatMap(_.value).getOrElse(render(value))
-      case _           => render(value)
+  private def label(condition: ConfigNode, value: Any): Option[String] = {
+    val fields = walk(condition, Context.initial.copy(default = Some(Pending(value, Nil)))).fields
+    val absent =
+      fields.nonEmpty && fields.forall {
+        _.defaults.lastOption.exists(default => default.value.isEmpty && !default.redacted)
+      }
+
+    fields match {
+      case _ if absent => None
+      case List(field) => Some(field.defaults.lastOption.flatMap(_.value).getOrElse(render(value)))
+      case _           => Some(render(value))
     }
+  }
 
   private def select(condition: ConfigNode, whenLeft: ConfigNode, context: Context): Walked = {
     val walkedCondition = walk(condition, context)
     val walkedLeft = walk(whenLeft, context)
-    val selected = selectedCondition(keysOf(condition))
+    val selected = selectedCondition(keysOf(condition), keyConjunction(condition))
     val fields =
       walkedCondition.fields ++ withConditions(walkedLeft.fields, context, List(selected))
     Walked(fields, walkedCondition.complete && walkedLeft.complete)
@@ -814,9 +836,15 @@ private[ciris] object ConfigFields {
       case ConfigNode.Dynamic(node)          => defaulted(node)
     }
 
-  private def valueCondition(keys: List[ConfigKey], values: List[String]): ConfigCondition =
+  private def valueCondition(
+    keys: List[ConfigKey],
+    conjunction: String,
+    values: List[String],
+    orMissing: Boolean
+  ): ConfigCondition =
     condition(keys, values, Nil) { format =>
-      s"${subject(keys, format)} is ${values.map(format.code).mkString(" or ")}"
+      val described = (if (orMissing) List("missing") else Nil) ++ values.map(format.code)
+      s"${subject(keys, format, conjunction)} is ${described.mkString(" or ")}"
     }
 
   private def missingCondition(keys: List[ConfigKey]): ConfigCondition =
@@ -832,8 +860,8 @@ private[ciris] object ConfigFields {
     }
   }
 
-  private def selectedCondition(keys: List[ConfigKey]): ConfigCondition =
-    condition(keys, Nil, Nil)(format => s"selected by ${subject(keys, format)}")
+  private def selectedCondition(keys: List[ConfigKey], conjunction: String): ConfigCondition =
+    condition(keys, Nil, Nil)(format => s"selected by ${subject(keys, format, conjunction)}")
 
   private def condition(
     keys: List[ConfigKey],
@@ -849,11 +877,11 @@ private[ciris] object ConfigFields {
     s"${describe(keys, format, "and")} $verb missing"
   }
 
-  private def subject(keys: List[ConfigKey], format: Format): String =
+  private def subject(keys: List[ConfigKey], format: Format, conjunction: String): String =
     keys match {
       case Nil      => "the value"
-      case _ :: Nil => describe(keys, format, "and")
-      case keys     => s"the value of ${describe(keys, format, "and")}"
+      case _ :: Nil => describe(keys, format, conjunction)
+      case keys     => s"the value of ${describe(keys, format, conjunction)}"
     }
 
   private def describe(keys: List[ConfigKey], format: Format, conjunction: String): String =
