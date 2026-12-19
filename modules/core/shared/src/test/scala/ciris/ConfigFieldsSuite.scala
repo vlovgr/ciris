@@ -330,6 +330,89 @@ object ConfigFieldsSuite extends FunSuite {
       )
   }
 
+  test("alt.or.defaults") {
+    val alternative = (env("A"), env("B")).parMapN(_ + _).default("ab").or(env("C"))
+
+    checkMarkdown(
+      alternative.alt(env("D")),
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No¹      |
+         || Environment variable `B` | `String` | No¹      |
+         |
+         |¹ Defaults to `ab` when environment variable `A`, `B`, `C` and `D` are missing.
+         |
+         |When environment variable `A` and `B` are missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `C` | `String` | No²      |
+         |
+         |² Defaults to `ab` when environment variable `A`, `B`, `C` and `D` are missing.
+         |
+         |When either environment variable `A` or `B` is missing and environment variable `C` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `D` | `String` | No³      |
+         |
+         |³ Only when environment variable `A`, `B` and `C` are missing."""
+    ) and
+      checkMarkdown(
+        alternative.alt(env("D").default("d")),
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No¹      |
+           || Environment variable `B` | `String` | No¹      |
+           |
+           |¹ Only when environment variable `A`, `B` and `C` are missing.
+           |
+           |When environment variable `A` and `B` are missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `C` | `String` | No       |
+           |
+           |When either environment variable `A` or `B` is missing and environment variable `C` is missing:
+           |
+           || Key                      | Type     | Default | Required |
+           || ------------------------ | -------- | ------- | -------- |
+           || Environment variable `D` | `String` | `d`     | No       |"""
+      ) and
+      checkMarkdown(
+        (env("A"), env("B")).mapN(_ + _).or(ConfigValue.default("ab")).alt(env("C")),
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No¹      |
+           || Environment variable `B` | `String` | No¹      |
+           |
+           |¹ Defaults to `ab` when environment variable `A` and `C` are missing.
+           |
+           |When either environment variable `A` or `B` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `C` | `String` | No²      |
+           |
+           |² Only when environment variable `A` is missing."""
+      ) and
+      checkMarkdown(
+        env("A").or(env("B").default("b")).alt((env("C"), env("D")).parMapN(_ + _)),
+        """|| Key                             | Type     | Required |
+           || ------------------------------- | -------- | -------- |
+           || Environment variable `A` or `B` | `String` | No¹      |
+           |
+           |¹ Defaults to `b` when environment variable `A` and `B` are missing and either environment variable `C` or `D` is missing.
+           |
+           |When environment variable `A` and `B` are missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `C` | `String` | No       |
+           || Environment variable `D` | `String` | No       |"""
+      )
+  }
+
   test("capitalization") {
     val flag = ConfigValue.missing[Boolean](ConfigKey("Feature flag"))
     val region =
@@ -1312,7 +1395,8 @@ object ConfigFieldsSuite extends FunSuite {
 
     checkMarkdown(env("A").default("x").or(prop("b").default("y")), expected) and
       checkMarkdown(env("A").or(prop("b")).default("y"), expected) and
-      checkMarkdown(env("A").or(prop("b")).or(ConfigValue.default("y")), expected)
+      checkMarkdown(env("A").or(prop("b")).or(ConfigValue.default("y")), expected) and
+      checkMarkdown(env("A").or(ConfigValue.default("x")).or(prop("b").default("y")), expected)
   }
 
   test("or.defaults") {
@@ -1396,6 +1480,69 @@ object ConfigFieldsSuite extends FunSuite {
            || Key                      | Type     | Required |
            || ------------------------ | -------- | -------- |
            || Environment variable `C` | `String` | No       |"""
+      )
+  }
+
+  test("or.defaults.overridden") {
+    val alternative = (env("B"), env("C")).parMapN(_ + _)
+
+    val expected =
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No       |
+         |
+         |When environment variable `A` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `B` | `String` | No¹      |
+         || Environment variable `C` | `String` | No¹      |
+         |
+         |¹ Defaults to `bc` when environment variable `B` and `C` are missing."""
+
+    checkMarkdown(env("A").default("a").or(alternative.default("bc")), expected) and
+      checkMarkdown(env("A").default("a").alt(alternative.default("bc")), expected) and
+      checkMarkdown(
+        env("A").or(ConfigValue.default("a")).or(alternative.default("bc")),
+        expected
+      ) and
+      checkMarkdown(
+        env("A").default("a").map(Option(_)).or(alternative.option),
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No       |
+           |
+           |When environment variable `A` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `B` | `String` | No¹      |
+           || Environment variable `C` | `String` | No¹      |
+           |
+           |¹ Only when environment variable `B` and `C` are missing."""
+      ) and
+      checkMarkdown(
+        env("A").default("a").or(env("B").default("b")).or((env("C"), env("D")).parMapN(_ + _)),
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No       |
+           |
+           |When environment variable `A` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `B` | `String` | No¹      |
+           |
+           |¹ Defaults to `b` when environment variable `B`, `C` and `D` are missing.
+           |
+           |When environment variable `A` and `B` are missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `C` | `String` | No²      |
+           || Environment variable `D` | `String` | No²      |
+           |
+           |² Defaults to `b` when environment variable `C` and `D` are missing."""
       )
   }
 
