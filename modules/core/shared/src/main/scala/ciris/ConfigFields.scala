@@ -383,7 +383,14 @@ private[ciris] object ConfigFields {
                       val secret = walked(earlier).fields.exists(_.secret)
                       earlierDefault(others(earlier), others(index), secret, skipPartial, root)
                     }
-                default.fold(marked)(fallback(_, marked, own.fields, context, skipPartial))
+                val eligible =
+                  if (index == last) own.fields.map(!_.optional)
+                  else
+                    (if (context.default.isEmpty) alternative.fields else own.fields)
+                      .map(!unconditional(_))
+                default.fold(marked)(
+                  fallback(_, marked, eligible, own.fields, context, skipPartial)
+                )
             }
 
           Walked(fields, complete)
@@ -473,6 +480,7 @@ private[ciris] object ConfigFields {
   private def fallback(
     default: ConfigDefaultImpl,
     fields: List[ConfigFieldImpl],
+    eligible: List[Boolean],
     own: List[ConfigFieldImpl],
     context: Context,
     skipPartial: Boolean
@@ -486,7 +494,9 @@ private[ciris] object ConfigFields {
     val shared = shown.copy(value = None, redacted = false)
 
     val missing =
-      own.map(field => !field.optional && (skipPartial || shares(shown, field, context)))
+      own.zip(eligible).map { case (field, eligible) =>
+        eligible && (skipPartial || shares(shown, field, context))
+      }
     val first = missing.indexOf(true)
 
     fields.zip(missing).zipWithIndex.map {
@@ -494,6 +504,16 @@ private[ciris] object ConfigFields {
         field.copy(defaults = (if (index == first) shown else shared) :: field.defaults)
       case ((field, false), _) =>
         field
+    }
+  }
+
+  private def unconditional(field: ConfigFieldImpl): Boolean = {
+    val clauses = missingWhen(field)
+    field.defaults.exists { default =>
+      val conditions =
+        if (default.conditions.isEmpty) List(missingCondition(default.keys))
+        else default.conditions
+      conditions.forall(holds(_, clauses))
     }
   }
 
@@ -591,14 +611,15 @@ private[ciris] object ConfigFields {
     }
 
   private def missingWhen(field: ConfigField): List[List[ConfigKey]] =
-    field.conditions
-      .foldLeft(List(List.empty[ConfigKey])) { (groups, condition) =>
-        missingGroups(condition) match {
-          case Nil     => groups
-          case missing => for (group <- groups; keys <- missing) yield group ++ keys
-        }
+    clauses(field.conditions).map(group => (group ++ field.keys).distinct)
+
+  private def clauses(conditions: List[ConfigCondition]): List[List[ConfigKey]] =
+    conditions.foldLeft(List(List.empty[ConfigKey])) { (groups, condition) =>
+      missingGroups(condition) match {
+        case Nil     => groups
+        case missing => for (group <- groups; keys <- missing) yield group ++ keys
       }
-      .map(group => (group ++ field.keys).distinct)
+    }
 
   private def conjunction(conditions: List[ConfigCondition]): List[ConfigCondition] = {
     val all = (condition: ConfigCondition) => missingGroups(condition).lengthCompare(1) == 0
@@ -931,9 +952,30 @@ private[ciris] object ConfigFields {
       conditions.forall(implied(field)) && note(default)._2.isEmpty
     }
 
+    def conditionsOf(note: Note): List[ConfigCondition] =
+      note match {
+        case ((keys, Nil), _) => List(missingCondition(keys))
+        case ((_, others), _) => others
+      }
+
+    def implies(first: Note, second: Note): Boolean =
+      conditionsOf(second).forall(holds(_, clauses(conditionsOf(first))))
+
     def optionalWhen(field: ConfigField): List[Note] = {
       val notes = field.defaults.map(note).distinct
-      if (field.defaults.exists(covers(field))) notes.filter(_._2.isDefined) else notes
+      val shown = if (field.defaults.exists(covers(field))) notes.filter(_._2.isDefined) else notes
+
+      def redundant(index: Int): Boolean = {
+        val candidate = shown(index)
+        candidate._2.isEmpty &&
+        !field.defaults.exists(default => valued(default) && note(default) == candidate) &&
+        shown.indices.exists { other =>
+          other != index && implies(candidate, shown(other)) &&
+          (other < index || !implies(shown(other), candidate))
+        }
+      }
+
+      shown.indices.filterNot(redundant).map(shown).toList
     }
 
     val splits =
