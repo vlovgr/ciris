@@ -101,7 +101,11 @@ private[ciris] object ConfigFields {
 
   private final case class Walked(fields: List[ConfigFieldImpl], complete: Boolean)
 
-  private def walk(node: ConfigNode, context: Context): Walked =
+  private def walk(
+    node: ConfigNode,
+    context: Context,
+    root: Pending => Pending = identity
+  ): Walked =
     node match {
       case ConfigNode.Key(key, typeName) =>
         val typed = context.copy(typeName = context.typeName.orElse(typeName))
@@ -116,10 +120,10 @@ private[ciris] object ConfigFields {
       case ConfigNode.As(decoder, node) =>
         val typeName = context.typeName.orElse(decoder.typeName)
         val decoded = context.copy(typeName = typeName, secret = context.secret || decoder.secret)
-        walk(node, decoded.copy(default = mapDefault(decoded)(encode(decoder, _))))
+        walk(node, decoded.copy(default = mapDefault(decoded)(encode(decoder, _))), root)
 
       case ConfigNode.Default(value, node) =>
-        val default = context.default.orElse(Some(Pending(value, keysOf(node))))
+        val default = context.default.orElse(Some(root(Pending(value, keysOf(node)))))
         walk(node, context.copy(default = default))
 
       case ConfigNode.Optional(node) =>
@@ -133,16 +137,16 @@ private[ciris] object ConfigFields {
         walk(node, context.copy(default = Some(default)))
 
       case ConfigNode.Secret(node) =>
-        walk(node, context.copy(secret = true))
+        walk(node, context.copy(secret = true), root)
 
       case ConfigNode.Described(description, node) =>
-        walk(node, context.copy(description = Some(description)))
+        walk(node, context.copy(description = Some(description)), root)
 
       case ConfigNode.Mapped(node) =>
-        grouped(context, combined = false)(walk(node, _))
+        grouped(context, combined = false)(walk(node, _, root))
 
       case ConfigNode.IMap(inverse, node) =>
-        walk(node, context.copy(typeName = None, default = mapDefault(context)(inverse)))
+        walk(node, context.copy(typeName = None, default = mapDefault(context)(inverse)), root)
 
       case ConfigNode.Or(nodes) =>
         alternatives(nodes, context, skipPartial = false)
@@ -325,7 +329,19 @@ private[ciris] object ConfigFields {
           Walked(merge(walked.flatMap(_.fields), context).toList, complete)
         } else {
           val described = context.copy(default = context.default.map(_.copy(combined = true)))
-          val walked = if (context.default.isEmpty) own else others.map(walk(_, described))
+          val earlier =
+            if (context.default.nonEmpty) None
+            else
+              others.indices.dropRight(1).reverse.find { index =>
+                defaulted(others(index)) && own(index).fields.forall(_.optional)
+              }
+          val walked =
+            if (context.default.nonEmpty) others.map(walk(_, described))
+            else
+              earlier.fold(own) { index =>
+                val root = laterDefault(others, index, skipPartial)
+                own.updated(index, walk(others(index), context, root))
+              }
           val conditions =
             if (skipPartial)
               others.map(unloadedCondition).inits.toList.reverse.map(_.flatten.distinct)
@@ -341,8 +357,14 @@ private[ciris] object ConfigFields {
                 val next = withConditions(alternative.fields, context, when)
                 val combined = context.default.isEmpty && next.lengthCompare(1) > 0
                 val marked = if (combined) next.map(_.copy(combinedAlternative = true)) else next
-                if (index == last) marked
-                else fallback(others(index), marked, own.fields, context, skipPartial)
+                val default =
+                  if (index < last) Some(alternativeDefault(others(index), marked, skipPartial))
+                  else
+                    earlier.map { earlier =>
+                      val secret = walked(earlier).fields.exists(_.secret)
+                      earlierDefault(others(earlier), others(index), secret, skipPartial)
+                    }
+                default.fold(marked)(fallback(_, marked, own.fields, context, skipPartial))
             }
 
           Walked(fields, complete)
@@ -350,26 +372,97 @@ private[ciris] object ConfigFields {
     }
   }
 
-  private def fallback(
+  private def laterDefault(
+    others: List[ConfigNode],
+    index: Int,
+    skipPartial: Boolean
+  ): Pending => Pending = {
+    val later = others.drop(index + 1)
+    val keys = (keysOf(others(index)) ++ later.flatMap(keysOf)).distinct
+    val (all, any) =
+      (missingCondition(keysOf(others(index))) :: later.flatMap(unloadedCondition))
+        .partition(missingGroups(_).lengthCompare(1) == 0)
+    val missing = all.flatMap(missingGroups).flatten.distinct
+    val (laterKeys, conditions) =
+      if (!skipPartial) (keys, Nil)
+      else if (any.isEmpty) (missing, Nil)
+      else (keys, missingCondition(missing) :: any)
+
+    pending =>
+      pending.copy(
+        keys = (pending.keys ++ laterKeys).distinct,
+        conditions = conditions,
+        combined = true
+      )
+  }
+
+  private def earlierDefault(
     node: ConfigNode,
+    last: ConfigNode,
+    secret: Boolean,
+    skipPartial: Boolean
+  ): ConfigDefaultImpl = {
+    val keys = keysOf(node)
+    val unloaded = unloadedCondition(node).toList.flatMap(missingGroups)
+    val implied = unloaded.forall(group => keys.forall(group.contains))
+    val missing = if (skipPartial && !implied) List(missingCondition(keys)) else Nil
+    val lastKeys = keysOf(last)
+    val conditions =
+      if (!skipPartial) Nil
+      else missing ++ unloadedCondition(last).filterNot(missingGroups(_) == List(lastKeys)).toList
+    defaultOf(Pending(defaultValue(node), lastKeys, conditions, combined = true), secret)
+      .copy(encoded = false)
+  }
+
+  private def defaultValue(node: ConfigNode): Any =
+    node match {
+      case ConfigNode.Default(value, _)  => value
+      case ConfigNode.As(_, node)        => defaultValue(node)
+      case ConfigNode.Described(_, node) => defaultValue(node)
+      case ConfigNode.Secret(node)       => defaultValue(node)
+      case ConfigNode.Mapped(node)       => defaultValue(node)
+      case ConfigNode.IMap(_, node)      => defaultValue(node)
+      case _                             => Absent
+    }
+
+  private def alternativeDefault(
+    node: ConfigNode,
+    fields: List[ConfigFieldImpl],
+    skipPartial: Boolean
+  ): ConfigDefaultImpl =
+    ConfigDefaultImpl(
+      value = None,
+      redacted = false,
+      encoded = false,
+      combined = fields.lengthCompare(1) > 0,
+      keys = keysOf(node),
+      conditions = if (skipPartial) unloadedCondition(node).toList else Nil
+    )
+
+  private def fallback(
+    default: ConfigDefaultImpl,
     fields: List[ConfigFieldImpl],
     own: List[ConfigFieldImpl],
     context: Context,
     skipPartial: Boolean
   ): List[ConfigFieldImpl] = {
-    val default =
-      ConfigDefaultImpl(
-        value = None,
-        redacted = false,
-        encoded = false,
-        combined = fields.lengthCompare(1) > 0,
-        keys = keysOf(node),
-        conditions = if (skipPartial) unloadedCondition(node).toList else Nil
+    val secret = fields.exists(_.secret)
+    val shown =
+      default.copy(
+        value = if (secret) None else default.value,
+        redacted = default.redacted || (secret && default.value.isDefined)
       )
+    val shared = shown.copy(value = None, redacted = false)
 
-    fields.zip(own).map { case (field, own) =>
-      val missing = skipPartial || shares(default, own, context)
-      if (own.optional || !missing) field else field.copy(defaults = default :: field.defaults)
+    val missing =
+      own.map(field => !field.optional && (skipPartial || shares(shown, field, context)))
+    val first = missing.indexOf(true)
+
+    fields.zip(missing).zipWithIndex.map {
+      case ((field, true), index) =>
+        field.copy(defaults = (if (index == first) shown else shared) :: field.defaults)
+      case ((field, false), _) =>
+        field
     }
   }
 
