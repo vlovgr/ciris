@@ -31,7 +31,9 @@ sealed abstract class ConfigDecoder[A, B] {
     * values to the specified type.
     */
   final def as[C](implicit decoder: ConfigDecoder[B, C]): ConfigDecoder[A, C] =
-    ConfigDecoder.withTypeName(decoder.typeName.orElse(typeName))(mapEither(decoder.decode))
+    ConfigDecoder.withMetadata(decoder.typeName.orElse(typeName), secret || decoder.secret) {
+      mapEither(decoder.decode)
+    }
 
   /**
     * Returns a new [[ConfigDecoder]] which successfully decodes
@@ -40,7 +42,7 @@ sealed abstract class ConfigDecoder[A, B] {
   final def collect[C](typeName: String)(f: PartialFunction[B, C])(
     implicit show: Show[B]
   ): ConfigDecoder[A, C] =
-    ConfigDecoder.withTypeName(Some(typeName)) {
+    ConfigDecoder.withMetadata(Some(typeName), secret) {
       ConfigDecoder.instance { (key, value) =>
         decode(key, value).flatMap { b =>
           f.andThen(_.asRight)
@@ -57,7 +59,7 @@ sealed abstract class ConfigDecoder[A, B] {
     * specified function on the value before decoding.
     */
   final def contramap[C](f: C => A): ConfigDecoder[C, B] =
-    ConfigDecoder.withTypeName(typeName) {
+    ConfigDecoder.withMetadata(typeName, secret) {
       ConfigDecoder.instance { (key, value) => decode(key, f(value)) }
     }
 
@@ -77,7 +79,7 @@ sealed abstract class ConfigDecoder[A, B] {
     * function whenever the value is successfully decoded.
     */
   final def flatMap[C](f: B => ConfigDecoder[A, C]): ConfigDecoder[A, C] =
-    ConfigDecoder.withTypeName(typeName) {
+    ConfigDecoder.withMetadata(typeName, secret) {
       ConfigDecoder.instance { (key, value) =>
         decode(key, value).flatMap { a => f(a).decode(key, value) }
       }
@@ -88,7 +90,7 @@ sealed abstract class ConfigDecoder[A, B] {
     * specified function on successfully decoded values.
     */
   final def map[C](f: B => C): ConfigDecoder[A, C] =
-    ConfigDecoder.withTypeName(typeName) {
+    ConfigDecoder.withMetadata(typeName, secret) {
       ConfigDecoder.instance { (key, value) => decode(key, value).map(f) }
     }
 
@@ -97,7 +99,7 @@ sealed abstract class ConfigDecoder[A, B] {
     * values for which the specified function returns `Right`.
     */
   final def mapEither[C](f: (Option[ConfigKey], B) => Either[ConfigError, C]): ConfigDecoder[A, C] =
-    ConfigDecoder.withTypeName(typeName) {
+    ConfigDecoder.withMetadata(typeName, secret) {
       ConfigDecoder.instance { (key, value) => decode(key, value).flatMap(f(key, _)) }
     }
 
@@ -117,7 +119,7 @@ sealed abstract class ConfigDecoder[A, B] {
     * sensitive details from error messages.
     */
   final def redacted: ConfigDecoder[A, B] =
-    ConfigDecoder.withTypeName(typeName) {
+    ConfigDecoder.withMetadata(typeName, secret = true) {
       ConfigDecoder.instance { (key, value) => decode(key, value).leftMap(_.redacted) }
     }
 
@@ -138,6 +140,9 @@ sealed abstract class ConfigDecoder[A, B] {
       override private[ciris] final def typeName: Option[String] =
         decoder.typeName
 
+      override private[ciris] final def secret: Boolean =
+        decoder.secret
+
       override final def toString: String =
         "ConfigCodec$" + System.identityHashCode(this)
     }
@@ -148,6 +153,13 @@ sealed abstract class ConfigDecoder[A, B] {
     */
   private[ciris] def typeName: Option[String] =
     None
+
+  /**
+    * Returns `true` if values might contain sensitive
+    * details; otherwise `false`.
+    */
+  private[ciris] def secret: Boolean =
+    false
 }
 
 /**
@@ -371,10 +383,11 @@ object ConfigDecoder {
         }
     }
 
-  private[ciris] final def withTypeName[A, B](typeName: Option[String])(
+  private[ciris] final def withMetadata[A, B](typeName: Option[String], secret: Boolean)(
     decoder: ConfigDecoder[A, B]
   ): ConfigDecoder[A, B] = {
     val _typeName = typeName
+    val _secret = secret
     new ConfigDecoder[A, B] {
       override final def decode(key: Option[ConfigKey], value: A): Either[ConfigError, B] =
         decoder.decode(key, value)
@@ -382,10 +395,18 @@ object ConfigDecoder {
       override private[ciris] final def typeName: Option[String] =
         _typeName
 
+      override private[ciris] final def secret: Boolean =
+        _secret
+
       override final def toString: String =
         "ConfigDecoder$" + System.identityHashCode(this)
     }
   }
+
+  private[ciris] final def withTypeName[A, B](typeName: Option[String])(
+    decoder: ConfigDecoder[A, B]
+  ): ConfigDecoder[A, B] =
+    withMetadata(typeName, decoder.secret)(decoder)
 
   private[ciris] final case class Base64(value: String)
 

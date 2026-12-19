@@ -424,4 +424,20 @@ object ConfigDecoderSuite extends SimpleIOSuite with Checkers with Discipline wi
       expect.eql(Some("Int"), ConfigDecoder[Secret[String], Int].typeName) and
       expect.eql(Some("Int"), ConfigDecoder[String, Secret[Int]].typeName)
   }
+
+  pureTest("ConfigDecoder.secret") {
+    val decoder = ConfigDecoder[String, Int].redacted
+    expect(!ConfigDecoder[String, Int].secret) and
+      expect(decoder.secret) and
+      expect(decoder.as[Int].secret) and
+      expect(ConfigDecoder[String].as(decoder).secret) and
+      expect(decoder.collect("A") { case i => i }.secret) and
+      expect(decoder.contramap[String](_.trim).secret) and
+      expect(decoder.flatMap(_ => ConfigDecoder[String, Int]).secret) and
+      expect(decoder.map(_ + 1).secret) and
+      expect(decoder.mapEither((_, i) => Right(i)).secret) and
+      expect(decoder.mapOption("A")(Some(_)).secret) and
+      expect(ConfigDecoder[Secret[String], Int].secret) and
+      expect(ConfigDecoder[String, Secret[Int]].secret)
+  }
 }

@@ -198,6 +198,15 @@ object ConfigCodecSuite extends SimpleIOSuite with Checkers with Discipline with
       expect.eql(Some("PosInt"), codec.imapOption("PosInt")(Some(_))(identity).typeName)
   }
 
+  pureTest("ConfigCodec.secret") {
+    val codec = ConfigDecoder[String, Int].redacted.withEncoder(_.toString)
+    expect(!ConfigCodec[String, Int].secret) and
+      expect(codec.secret) and
+      expect(codec.imap(_ + 1)(_ - 1).secret) and
+      expect(codec.imapEither((_, i) => Right(i))(identity).secret) and
+      expect(codec.imapOption("PosInt")(Some(_))(identity).secret)
+  }
+
   pureTest("ConfigDecoder.instances") {
     val decoders =
       List[ConfigDecoder[String, _]](
