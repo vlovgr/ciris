@@ -193,8 +193,8 @@ object ConfigCodecSuite extends SimpleIOSuite with Checkers with Discipline with
   pureTest("ConfigCodec.typeName") {
     val codec = ConfigCodec[String, Int]
     expect.eql(Some("Int"), codec.typeName) and
-      expect.eql(None, codec.imap(_ + 1)(_ - 1).typeName) and
-      expect.eql(None, codec.imapEither((_, i) => Right(i))(identity).typeName) and
+      expect.eql(Some("Int"), codec.imap(_ + 1)(_ - 1).typeName) and
+      expect.eql(Some("Int"), codec.imapEither((_, i) => Right(i))(identity).typeName) and
       expect.eql(Some("PosInt"), codec.imapOption("PosInt")(Some(_))(identity).typeName)
   }
 

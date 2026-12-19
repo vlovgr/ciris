@@ -1415,12 +1415,18 @@ object ConfigFieldsSuite extends FunSuite {
   }
 
   test("typeName.imap") {
+    val codec = ConfigCodec[String, Int].imap(Port(_))(_.value)
+
     expect.eql(List(Some("Int")), typeNames(env("A").as[Int].imap(Port(_))(_.value))) and
+      expect.eql(List(Some("Int")), typeNames(env("A").as(codec))) and
       expect.eql(List(Some("String")), typeNames(env("A").imap(_.trim)(identity).as[Int]))
   }
 
   test("typeName.mapped") {
+    val decoder = ConfigDecoder[String, Int].map(Port(_))
+
     expect.eql(List(Some("Int")), typeNames(env("A").as[Int].map(_ + 1))) and
+      expect.eql(List(Some("Int")), typeNames(env("A").as(decoder))) and
       expect.eql(List(Some("String")), typeNames(env("A").map(_.trim).as[Int]))
   }
 

@@ -375,14 +375,7 @@ object ConfigDecoderSuite extends SimpleIOSuite with Checkers with Discipline wi
       expect.eql(Some("A"), ConfigDecoder[String].mapOption("A")(Some(_)).typeName) and
       expect.eql(Some("B"), ConfigDecoder[String].collect("B") { case s => s }.typeName) and
       expect.eql(Some("Int"), ConfigDecoder[String].as[Int].typeName) and
-      expect.eql(None, ConfigDecoder[String, Int].as(ConfigDecoder[Int]).typeName)
-  }
-
-  pureTest("ConfigDecoder.typeName.dropped") {
-    val decoder = ConfigDecoder[String, Int]
-    expect.eql(None, decoder.map(_ + 1).typeName) and
-      expect.eql(None, decoder.mapEither((_, i) => Right(i)).typeName) and
-      expect.eql(None, decoder.flatMap(_ => decoder).typeName)
+      expect.eql(Some("Int"), ConfigDecoder[String, Int].as(ConfigDecoder[Int]).typeName)
   }
 
   pureTest("ConfigDecoder.typeName.instances") {
@@ -425,6 +418,9 @@ object ConfigDecoderSuite extends SimpleIOSuite with Checkers with Discipline wi
     val decoder = ConfigDecoder[String, Int]
     expect.eql(Some("Int"), decoder.redacted.typeName) and
       expect.eql(Some("Int"), decoder.contramap[String](_.trim).typeName) and
+      expect.eql(Some("Int"), decoder.map(_ + 1).typeName) and
+      expect.eql(Some("Int"), decoder.mapEither((_, i) => Right(i)).typeName) and
+      expect.eql(Some("Int"), decoder.flatMap(_ => ConfigDecoder[String]).typeName) and
       expect.eql(Some("Int"), ConfigDecoder[Secret[String], Int].typeName) and
       expect.eql(Some("Int"), ConfigDecoder[String, Secret[Int]].typeName)
   }
