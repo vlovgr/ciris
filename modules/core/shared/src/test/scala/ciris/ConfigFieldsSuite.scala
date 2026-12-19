@@ -1576,6 +1576,77 @@ object ConfigFieldsSuite extends FunSuite {
       )
   }
 
+  test("or.defaults.mapped") {
+    checkMarkdown(
+      env("A").default("a").map(a => s"$a/c").or(env("B")),
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No¹      |
+         |
+         |¹ Defaults to `a` when environment variable `A` and `B` are missing.
+         |
+         |When environment variable `A` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `B` | `String` | No       |"""
+    ) and
+      checkMarkdown(
+        env("A")
+          .default("8080")
+          .as[Int]
+          .map(ApiConfig(_, 10.seconds))
+          .or((env("B").as[Int], env("C").as[FiniteDuration]).parMapN(ApiConfig.apply)),
+        """|| Key                      | Type  | Required |
+           || ------------------------ | ----- | -------- |
+           || Environment variable `A` | `Int` | No¹      |
+           |
+           |¹ Defaults to `8080` when environment variable `A`, `B` and `C` are missing.
+           |
+           |When environment variable `A` is missing:
+           |
+           || Key                      | Type             | Required |
+           || ------------------------ | ---------------- | -------- |
+           || Environment variable `B` | `Int`            | No²      |
+           || Environment variable `C` | `FiniteDuration` | No²      |
+           |
+           |² Only when environment variable `B` and `C` are missing."""
+      ) and
+      checkMarkdown(
+        env("A")
+          .default("10000")
+          .as[Long]
+          .imap(_.millis)(_.toMillis)
+          .or(env("B").as[FiniteDuration]),
+        """|| Key                      | Type   | Required |
+           || ------------------------ | ------ | -------- |
+           || Environment variable `A` | `Long` | No¹      |
+           |
+           |¹ Defaults to `10000` when environment variable `A` and `B` are missing.
+           |
+           |When environment variable `A` is missing:
+           |
+           || Key                      | Type             | Required |
+           || ------------------------ | ---------------- | -------- |
+           || Environment variable `B` | `FiniteDuration` | No       |"""
+      ) and
+      checkMarkdown(
+        env("A").default("a").map(a => s"$a/c").alt((env("B"), env("C")).parMapN(_ + _)),
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No¹      |
+           |
+           |¹ Defaults to `a` when environment variable `A` is missing and either environment variable `B` or `C` is missing.
+           |
+           |When environment variable `A` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `B` | `String` | No       |
+           || Environment variable `C` | `String` | No       |"""
+      )
+  }
+
   test("or.defaults.overridden") {
     val alternative = (env("B"), env("C")).parMapN(_ + _)
 
