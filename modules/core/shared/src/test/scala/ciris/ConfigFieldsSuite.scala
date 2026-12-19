@@ -95,6 +95,28 @@ object ConfigFieldsSuite extends FunSuite {
     markdown and expect.eql(List(Nil, Nil, List((keys, description))), conditions)
   }
 
+  test("alt.composite.default") {
+    val value = env("A").map(a => (a, a)).alt((env("B"), env("C")).parTupled).default(("x", "y"))
+
+    checkMarkdown(
+      value,
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No¹      |
+         |
+         |¹ Defaults to `(x,y)` when environment variable `A`, `B` and `C` are missing.
+         |
+         |When environment variable `A` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `B` | `String` | No²      |
+         || Environment variable `C` | `String` | No²      |
+         |
+         |² Defaults to `(x,y)` when environment variable `A`, `B` and `C` are missing."""
+    )
+  }
+
   test("alt.defaults") {
     val alternative = (env("C"), env("D")).parTupled
     val inner = (env("A").default("a"), env("B").default("b")).parTupled.alt(alternative)
@@ -960,6 +982,89 @@ object ConfigFieldsSuite extends FunSuite {
            || Key                      | Type     | Required |
            || ------------------------ | -------- | -------- |
            || Environment variable `C` | `String` | Yes      |"""
+      )
+  }
+
+  test("or.composite.default") {
+    val single = env("A").map(a => (a, a))
+    val pair = (env("B"), env("C")).parTupled
+    val partial = (env("B").default("b"), env("C")).parTupled
+    val split = (env("B"), env("C")).parImapN(Database.apply)(db => (db.user, db.password))
+
+    val last =
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `B` | `String` | No¹,²    |
+         || Environment variable `C` | `String` | No¹,²    |
+         |
+         |¹ Only when environment variable `B` and `C` are missing.
+         |
+         |² Defaults to `(x,y)` when environment variable `B`, `C` and `A` are missing.
+         |
+         |When environment variable `B` and `C` are missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No³      |
+         |
+         |³ Defaults to `(x,y)` when environment variable `B`, `C` and `A` are missing."""
+
+    checkMarkdown(
+      single.or(pair).default(("x", "y")),
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No¹      |
+         |
+         |¹ Defaults to `(x,y)` when environment variable `A`, `B` and `C` are missing.
+         |
+         |When environment variable `A` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `B` | `String` | No²      |
+         || Environment variable `C` | `String` | No²      |
+         |
+         |² Defaults to `(x,y)` when environment variable `A`, `B` and `C` are missing."""
+    ) and
+      checkMarkdown(pair.or(single).default(("x", "y")), last) and
+      checkMarkdown(pair.or(single).or(ConfigValue.default(("x", "y"))), last) and
+      checkMarkdown(
+        partial.or(single).default(("x", "y")),
+        """|| Key                      | Type     | Default | Required |
+           || ------------------------ | -------- | ------- | -------- |
+           || Environment variable `B` | `String` | `b`     | No¹      |
+           || Environment variable `C` | `String` |         | No¹,²    |
+           |
+           |¹ Defaults to `(x,y)` when environment variable `B`, `C` and `A` are missing.
+           |
+           |² Only when environment variable `B` and `C` are missing.
+           |
+           |When environment variable `B` and `C` are missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No³      |
+           |
+           |³ Defaults to `(x,y)` when environment variable `B`, `C` and `A` are missing."""
+      ) and
+      checkMarkdown(
+        split.or(env("A").map(a => Database(a, a))).default(Database("x", "y")),
+        """|| Key                      | Type     | Default | Required |
+           || ------------------------ | -------- | ------- | -------- |
+           || Environment variable `B` | `String` | `x`¹    | No¹,²    |
+           || Environment variable `C` | `String` | `y`¹    | No¹,²    |
+           |
+           |¹ Only when environment variable `B`, `C` and `A` are missing.
+           |
+           |² Only when environment variable `B` and `C` are missing.
+           |
+           |When environment variable `B` and `C` are missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No³      |
+           |
+           |³ Defaults to `Database(x,y)` when environment variable `B`, `C` and `A` are missing."""
       )
   }
 
