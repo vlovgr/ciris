@@ -68,7 +68,26 @@ object ConfigFieldsSuite extends FunSuite {
          || Key                      | Type     | Required |
          || ------------------------ | -------- | -------- |
          || Environment variable `E` | `String` | Yes      |"""
-    )
+    ) and
+      checkMarkdown(
+        env("A").alt(env("B")).alt((env("C"), env("D")).parMapN(_ + _)),
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No       |
+           |
+           |When environment variable `A` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `B` | `String` | No       |
+           |
+           |When environment variable `A` and `B` are missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `C` | `String` | Yes      |
+           || Environment variable `D` | `String` | Yes      |"""
+      )
   }
 
   test("alt.composite") {
@@ -206,10 +225,109 @@ object ConfigFieldsSuite extends FunSuite {
         "either environment variable A and system property a are missing or environment variable B is missing"
       )
 
+    val inner = (env("A").default("a"), env("B")).parMapN(_ + _).alt(env("C"))
+
     expect.eql(
       List(Nil, Nil, missing, missing),
       value.fields.toList.map(_.conditions.map(_.description))
-    )
+    ) and
+      checkMarkdown(
+        (inner, env("D").default("d")).parMapN(_ + _).alt(env("E")),
+        """|| Key                      | Type     | Default | Required |
+           || ------------------------ | -------- | ------- | -------- |
+           || Environment variable `A` | `String` | `a`     | No       |
+           || Environment variable `B` | `String` |         | No       |
+           || Environment variable `D` | `String` | `d`     | No       |
+           |
+           |When environment variable `B` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `C` | `String` | No       |
+           |
+           |When environment variable `B` and `C` are missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `E` | `String` | Yes      |"""
+      )
+  }
+
+  test("alt.or") {
+    val value = (env("A"), env("B")).parMapN(_ + _).or(env("C")).alt(env("D"))
+
+    val missing =
+      List("either environment variable A or B is missing", "environment variable C is missing")
+
+    expect.eql(
+      List(Nil, Nil, List("environment variable A and B are missing"), missing),
+      value.fields.toList.map(_.conditions.map(_.description))
+    ) and
+      checkMarkdown(
+        value,
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No¹      |
+           || Environment variable `B` | `String` | No¹      |
+           |
+           |¹ Only when environment variable `A` and `B` are missing.
+           |
+           |When environment variable `A` and `B` are missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `C` | `String` | No       |
+           |
+           |When either environment variable `A` or `B` is missing and environment variable `C` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `D` | `String` | Yes      |"""
+      ) and
+      checkMarkdown(
+        env("A").or((env("B"), env("C")).parMapN(_ + _)).alt(env("D")),
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No       |
+           |
+           |When environment variable `A` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `B` | `String` | No       |
+           || Environment variable `C` | `String` | No       |
+           |
+           |When environment variable `A` is missing and either environment variable `B` or `C` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `D` | `String` | Yes      |"""
+      ) and
+      checkMarkdown(
+        env("A").or(env("B").alt((env("C"), env("D")).parMapN(_ + _))).alt(env("E")),
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No       |
+           |
+           |When environment variable `A` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `B` | `String` | No       |
+           |
+           |When environment variable `A` is missing and environment variable `B` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `C` | `String` | No       |
+           || Environment variable `D` | `String` | No       |
+           |
+           |When environment variable `A` and `B` are missing and either environment variable `C` or `D` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `E` | `String` | Yes      |"""
+      )
   }
 
   test("capitalization") {
