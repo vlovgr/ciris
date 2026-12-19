@@ -848,12 +848,14 @@ object ConfigValue extends ConfigValueTupleSyntax {
       override final def ap[A, B](
         ff: ConfigValue[F, A => B]
       )(fa: ConfigValue[F, A]): ConfigValue[F, B] =
-        withNode(ConfigNode.product(ff.node, fa.node))(super.ap(ff)(fa))
+        withNode(ConfigNode.product(ff.node, fa.node, sequential = true))(super.ap(ff)(fa))
 
       override final def ap2[A, B, Z](
         ff: ConfigValue[F, (A, B) => Z]
       )(fa: ConfigValue[F, A], fb: ConfigValue[F, B]): ConfigValue[F, Z] =
-        withNode(ConfigNode.Product(List(ff.node, fa.node, fb.node)))(super.ap2(ff)(fa, fb))
+        withNode(ConfigNode.Product(List(fa.node, fb.node, ff.node), sequential = true)) {
+          super.ap2(ff)(fa, fb)
+        }
 
       override final def ifM[B](
         fa: ConfigValue[F, Boolean]
@@ -869,7 +871,9 @@ object ConfigValue extends ConfigValueTupleSyntax {
         fa: ConfigValue[F, A],
         fb: ConfigValue[F, B]
       )(f: (A, B) => Z): ConfigValue[F, Z] =
-        withNode(ConfigNode.Mapped(ConfigNode.Tupled(fa.node, fb.node)))(super.map2(fa, fb)(f))
+        withNode(ConfigNode.Mapped(ConfigNode.Tupled(fa.node, fb.node, sequential = true))) {
+          super.map2(fa, fb)(f)
+        }
 
       override final def map2Eval[A, B, Z](
         fa: ConfigValue[F, A],
@@ -881,17 +885,17 @@ object ConfigValue extends ConfigValueTupleSyntax {
         fa: ConfigValue[F, A],
         fb: ConfigValue[F, B]
       ): ConfigValue[F, (A, B)] =
-        withNode(ConfigNode.Tupled(fa.node, fb.node))(super.product(fa, fb))
+        withNode(ConfigNode.Tupled(fa.node, fb.node, sequential = true))(super.product(fa, fb))
 
       override final def productL[A, B](
         fa: ConfigValue[F, A]
       )(fb: ConfigValue[F, B]): ConfigValue[F, A] =
-        withNode(ConfigNode.product(fa.node, fb.node))(super.productL(fa)(fb))
+        withNode(ConfigNode.product(fa.node, fb.node, sequential = true))(super.productL(fa)(fb))
 
       override final def productR[A, B](
         fa: ConfigValue[F, A]
       )(fb: ConfigValue[F, B]): ConfigValue[F, B] =
-        withNode(ConfigNode.product(fa.node, fb.node))(super.productR(fa)(fb))
+        withNode(ConfigNode.product(fa.node, fb.node, sequential = true))(super.productR(fa)(fb))
 
       /**
         * Note: this is intentionally not stack safe, as the `flatMap`
@@ -959,7 +963,7 @@ object ConfigValue extends ConfigValueTupleSyntax {
               }
 
             override private[ciris] final def node: ConfigNode =
-              ConfigNode.product(pab.unwrap.node, pa.unwrap.node)
+              ConfigNode.product(pab.unwrap.node, pa.unwrap.node, sequential = false)
 
             override final def toString: String =
               "ConfigValue$" + System.identityHashCode(this)
@@ -974,7 +978,9 @@ object ConfigValue extends ConfigValueTupleSyntax {
 
       override final def product[A, B](fa: Par[F, A], fb: Par[F, B]): Par[F, (A, B)] =
         Par(
-          withNode(ConfigNode.Tupled(fa.unwrap.node, fb.unwrap.node))(super.product(fa, fb).unwrap)
+          withNode(ConfigNode.Tupled(fa.unwrap.node, fb.unwrap.node, sequential = false)) {
+            super.product(fa, fb).unwrap
+          }
         )
     }
 

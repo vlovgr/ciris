@@ -81,14 +81,17 @@ private[ciris] object ConfigNode {
   final case class Alt(nodes: List[ConfigNode]) extends ConfigNode
 
   /**
-    * Value which is a pair of the specified values.
+    * Value which is a pair of the specified values, where
+    * loading stops at the first error if `sequential`.
     */
-  final case class Tupled(left: ConfigNode, right: ConfigNode) extends ConfigNode
+  final case class Tupled(left: ConfigNode, right: ConfigNode, sequential: Boolean)
+      extends ConfigNode
 
   /**
-    * Value which is a combination of the specified values.
+    * Value which is a combination of the specified values,
+    * where loading stops at the first error if `sequential`.
     */
-  final case class Product(nodes: List[ConfigNode]) extends ConfigNode
+  final case class Product(nodes: List[ConfigNode], sequential: Boolean) extends ConfigNode
 
   /**
     * Value which uses the specified value if the condition is `Left`.
@@ -129,14 +132,14 @@ private[ciris] object ConfigNode {
     Or(nodes(first) ++ nodes(second))
   }
 
-  def product(first: ConfigNode, second: ConfigNode): ConfigNode = {
+  def product(first: ConfigNode, second: ConfigNode, sequential: Boolean): ConfigNode = {
     def nodes(node: ConfigNode): List[ConfigNode] =
       node match {
-        case Product(nodes) => nodes
-        case node           => List(node)
+        case Product(nodes, `sequential`) => nodes
+        case node                         => List(node)
       }
 
-    Product(nodes(first) ++ nodes(second))
+    Product(nodes(first) ++ nodes(second), sequential)
   }
 
   def fromEntry[A](entry: ConfigEntry[A]): ConfigNode =

@@ -247,13 +247,19 @@ object ConfigNodeSuite extends FunSuite {
   test("FlatMap.ap") {
     val ff = loaded.map(a => (b: String) => a ++ b)
     val value = FlatMap[ConfigValue[Effect, *]].ap(ff)(loaded2)
-    expect.same(Product(List(Mapped(Key(key, None)), Key(key2, None))), value.node)
+    expect.same(
+      Product(List(Mapped(Key(key, None)), Key(key2, None)), sequential = true),
+      value.node
+    )
   }
 
   test("FlatMap.ap2") {
     val ff = ConfigValue.default((a: String, b: String) => a ++ b)
     val value = FlatMap[ConfigValue[Effect, *]].ap2(ff)(loaded, loaded2)
-    expect.same(Product(List(ff.node, Key(key, None), Key(key2, None))), value.node)
+    expect.same(
+      Product(List(Key(key, None), Key(key2, None), ff.node), sequential = true),
+      value.node
+    )
   }
 
   test("FlatMap.ifM") {
@@ -270,35 +276,46 @@ object ConfigNodeSuite extends FunSuite {
 
   test("FlatMap.imapN") {
     val value = (loaded, loaded2).imapN(_ ++ _)(s => (s, s))
-    checkIMap(value.node, "a", (("a", "a"), Tupled(Key(key, None), Key(key2, None))))
+    checkIMap(
+      value.node,
+      "a",
+      (("a", "a"), Tupled(Key(key, None), Key(key2, None), sequential = true))
+    )
   }
 
   test("FlatMap.map2") {
     val value = loaded.map2(loaded2)(_ ++ _)
-    expect.same(Mapped(Tupled(Key(key, None), Key(key2, None))), value.node)
+    expect.same(Mapped(Tupled(Key(key, None), Key(key2, None), sequential = true)), value.node)
   }
 
   test("FlatMap.product") {
     val value = FlatMap[ConfigValue[Effect, *]].product(loaded, loaded2)
-    expect.same(Tupled(Key(key, None), Key(key2, None)), value.node)
+    expect.same(Tupled(Key(key, None), Key(key2, None), sequential = true), value.node)
   }
 
   test("FlatMap.productL") {
-    expect.same(Product(List(Key(key, None), Key(key2, None))), (loaded <* loaded2).node)
+    expect.same(
+      Product(List(Key(key, None), Key(key2, None)), sequential = true),
+      (loaded <* loaded2).node
+    )
   }
 
   test("FlatMap.productR") {
-    expect.same(Product(List(Key(key, None), Key(key2, None))), (loaded *> loaded2).node)
+    expect.same(
+      Product(List(Key(key, None), Key(key2, None)), sequential = true),
+      (loaded *> loaded2).node
+    )
   }
 
   test("FlatMap.productR.flatten") {
-    val expected = Product(List(Key(key, None), Key(key2, None), Key(key3, None)))
+    val expected =
+      Product(List(Key(key, None), Key(key2, None), Key(key3, None)), sequential = true)
     expect.same(expected, (loaded *> loaded2 *> loaded3).node)
   }
 
   test("FlatMap.mapN") {
     val value = (loaded, loaded2).mapN(_ ++ _)
-    expect.same(Mapped(Tupled(Key(key, None), Key(key2, None))), value.node)
+    expect.same(Mapped(Tupled(Key(key, None), Key(key2, None), sequential = true)), value.node)
   }
 
   test("FlatMap.flatMap") {
@@ -308,12 +325,23 @@ object ConfigNodeSuite extends FunSuite {
   test("Par.ap") {
     val ff = par(loaded.map(a => (b: String) => a ++ b))
     val value = Apply[ConfigValue.Par[Effect, *]].ap(ff)(par(loaded2))
-    expect.same(Product(List(Mapped(Key(key, None)), Key(key2, None))), value.unwrap.node)
+    expect.same(
+      Product(List(Mapped(Key(key, None)), Key(key2, None)), sequential = false),
+      value.unwrap.node
+    )
+  }
+
+  test("Par.ap.sequential") {
+    val ff = par(loaded.map(a => (b: String) => a ++ b))
+    val value = Apply[ConfigValue.Par[Effect, *]].ap(ff)(par(loaded2 *> loaded3))
+    val productR = Product(List(Key(key2, None), Key(key3, None)), sequential = true)
+    val expected = Product(List(Mapped(Key(key, None)), productR), sequential = false)
+    expect.same(expected, value.unwrap.node)
   }
 
   test("Par.product") {
     val value = Apply[ConfigValue.Par[Effect, *]].product(par(loaded), par(loaded2))
-    expect.same(Tupled(Key(key, None), Key(key2, None)), value.unwrap.node)
+    expect.same(Tupled(Key(key, None), Key(key2, None), sequential = false), value.unwrap.node)
   }
 
   test("Par.imap") {
@@ -323,30 +351,44 @@ object ConfigNodeSuite extends FunSuite {
 
   test("Par.parImapN") {
     val value = (loaded, loaded2).parImapN(_ ++ _)(s => (s, s))
-    checkIMap(value.node, "a", (("a", "a"), Tupled(Key(key, None), Key(key2, None))))
+    checkIMap(
+      value.node,
+      "a",
+      (("a", "a"), Tupled(Key(key, None), Key(key2, None), sequential = false))
+    )
   }
 
   test("Par.parImapN.3") {
     val value = (loaded, loaded2, loaded3).parImapN(_ ++ _ ++ _)(s => (s, s, s))
-    val expected = Tupled(Key(key, None), Tupled(Key(key2, None), Key(key3, None)))
+    val expected = Tupled(
+      Key(key, None),
+      Tupled(Key(key2, None), Key(key3, None), sequential = false),
+      sequential = false
+    )
     checkIMap(value.node, "a", (("a", ("a", "a")), expected))
   }
 
   test("Par.parMapN") {
     val value = (loaded, loaded2).parMapN(_ ++ _)
-    expect.same(Mapped(Tupled(Key(key, None), Key(key2, None))), value.node)
+    expect.same(Mapped(Tupled(Key(key, None), Key(key2, None), sequential = false)), value.node)
   }
 
   test("Par.parMapN.3") {
     val value = (loaded, loaded2, loaded3).parMapN(_ ++ _ ++ _)
     expect.same(
-      Mapped(Tupled(Key(key, None), Tupled(Key(key2, None), Key(key3, None)))),
+      Mapped(
+        Tupled(
+          Key(key, None),
+          Tupled(Key(key2, None), Key(key3, None), sequential = false),
+          sequential = false
+        )
+      ),
       value.node
     )
   }
 
   test("Par.parTupled") {
     val value = (loaded, loaded2).parTupled
-    expect.same(Mapped(Tupled(Key(key, None), Key(key2, None))), value.node)
+    expect.same(Mapped(Tupled(Key(key, None), Key(key2, None), sequential = false)), value.node)
   }
 }
