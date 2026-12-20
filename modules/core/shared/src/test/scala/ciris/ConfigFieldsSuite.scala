@@ -258,7 +258,9 @@ object ConfigFieldsSuite extends FunSuite {
     val nested = env("A").or(env("B").alt((env("C"), env("D")).parMapN(_ + _))).alt(env("E"))
 
     val missing =
-      List("either environment variable A or B is missing", "environment variable C is missing")
+      List(
+        "either exactly one of environment variables A and B is missing, or environment variables A, B and C are missing"
+      )
 
     expect.eql(
       List(Nil, Nil, List("environment variables A and B are missing"), missing),
@@ -271,7 +273,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `A` | `String` | No¹,²    |
            || Environment variable `B` | `String` | No¹,²    |
            |
-           |¹ Only when either environment variable `A` or `B` is missing, and environment variable `C` is missing.
+           |¹ Only when either exactly one of environment variables `A` and `B` is missing, or environment variables `A`, `B` and `C` are missing.
            |
            |² Only when environment variables `A` and `B` are missing.
            |
@@ -281,7 +283,7 @@ object ConfigFieldsSuite extends FunSuite {
            || ------------------------ | -------- | -------- |
            || Environment variable `C` | `String` | No       |
            |
-           |When either environment variable `A` or `B` is missing, and environment variable `C` is missing:
+           |When either exactly one of environment variables `A` and `B` is missing, or environment variables `A`, `B` and `C` are missing:
            |
            || Key                      | Type     | Required |
            || ------------------------ | -------- | -------- |
@@ -357,7 +359,7 @@ object ConfigFieldsSuite extends FunSuite {
          || Environment variable `A` | `String` | No¹,²,³  |
          || Environment variable `B` | `String` | No¹,²,³  |
          |
-         |¹ Only when either environment variable `A` or `B` is missing, and environment variable `C` is missing.
+         |¹ Only when either exactly one of environment variables `A` and `B` is missing, or environment variables `A`, `B` and `C` are missing.
          |
          |² Only when environment variables `A` and `B` are missing.
          |
@@ -371,7 +373,7 @@ object ConfigFieldsSuite extends FunSuite {
          |
          |⁴ Defaults to `ab` when environment variables `A`, `B`, `C` and `D` are missing.
          |
-         |When either environment variable `A` or `B` is missing, and environment variable `C` is missing:
+         |When either exactly one of environment variables `A` and `B` is missing, or environment variables `A`, `B` and `C` are missing:
          |
          || Key                      | Type     | Required |
          || ------------------------ | -------- | -------- |
@@ -386,7 +388,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `A` | `String` | No¹,²    |
            || Environment variable `B` | `String` | No¹,²    |
            |
-           |¹ Only when either environment variable `A` or `B` is missing, and environment variable `C` is missing.
+           |¹ Only when either exactly one of environment variables `A` and `B` is missing, or environment variables `A`, `B` and `C` are missing.
            |
            |² Only when environment variables `A` and `B` are missing.
            |
@@ -396,7 +398,7 @@ object ConfigFieldsSuite extends FunSuite {
            || ------------------------ | -------- | -------- |
            || Environment variable `C` | `String` | No       |
            |
-           |When either environment variable `A` or `B` is missing, and environment variable `C` is missing:
+           |When either exactly one of environment variables `A` and `B` is missing, or environment variables `A`, `B` and `C` are missing:
            |
            || Key                      | Type     | Default | Required |
            || ------------------------ | -------- | ------- | -------- |
@@ -433,6 +435,77 @@ object ConfigFieldsSuite extends FunSuite {
            || ------------------------ | -------- | -------- |
            || Environment variable `C` | `String` | No       |
            || Environment variable `D` | `String` | No       |"""
+      )
+  }
+
+  test("alt.or.partial") {
+    def conditions[A](value: ConfigValue[Effect, A]): List[String] =
+      value.fields.toList.last.conditions.map(_.description)
+
+    val optional = (env("A"), env("B").option).parMapN(_ + _.orEmpty).or(env("C")).alt(env("D"))
+    val three = (env("A"), env("B"), env("C")).parMapN(_ + _ + _).or(env("D")).alt(env("E"))
+    val before = env("X").or((env("A"), env("B")).parMapN(_ + _)).or(env("C")).alt(env("D"))
+    val two = (env("A"), env("B")).parMapN(_ + _).or((env("C"), env("D")).parMapN(_ + _))
+    val nested =
+      (env("A"), env("B")).parMapN(_ + _).or((env("C").or(prop("c")), env("D")).parMapN(_ + _))
+
+    checkMarkdown(
+      (env("A"), env("B")).mapN(_ + _).or(env("C")).alt(env("D")),
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No       |
+         || Environment variable `B` | `String` | No¹,²    |
+         |
+         |¹ Only when either environment variable `A` or `B` is missing, and environment variable `C` is missing if environment variable `A` is missing.
+         |
+         |² Only when environment variable `A` is missing.
+         |
+         |When environment variable `A` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `C` | `String` | No       |
+         |
+         |When either environment variable `A` or `B` is missing, and environment variable `C` is missing if environment variable `A` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `D` | `String` | Yes      |"""
+    ) and
+      expect.eql(
+        List(
+          "environment variable A is missing",
+          "environment variable C is missing if environment variables A and B are missing"
+        ),
+        conditions(optional)
+      ) and
+      expect.eql(
+        List(
+          "either some but not all of environment variables A, B and C are missing, or environment variables A, B, C and D are missing"
+        ),
+        conditions(three)
+      ) and
+      expect.eql(
+        List(
+          "environment variable X is missing",
+          "either exactly one of environment variables A and B is missing, or environment variables A, B and C are missing"
+        ),
+        conditions(before)
+      ) and
+      expect.eql(
+        List(
+          "either environment variable A or B is missing",
+          "either environment variable C or D is missing if environment variables A and B are missing",
+          "environment variable E is missing if environment variables A, B, C and D are missing"
+        ),
+        conditions(two.or(env("E")).alt(env("F")))
+      ) and
+      expect.eql(
+        List(
+          "either environment variable A or B is missing",
+          "either environment variable C and system property c are missing, or environment variable D is missing, if environment variables A and B are missing"
+        ),
+        conditions(nested.alt(env("E")))
       )
   }
 

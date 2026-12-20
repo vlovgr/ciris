@@ -627,7 +627,7 @@ private[ciris] object ConfigFields {
   private def unloadedConditions(node: ConfigNode): List[ConfigCondition] =
     withoutDefault(node) match {
       case ConfigNode.Or(nodes) =>
-        conjunction(nodes.flatMap(unloadedConditions))
+        orConditions(nodes)
       case ConfigNode.Alt(nodes) =>
         conjunction(nodes.flatMap(unloadedConditions))
       case node =>
@@ -640,6 +640,60 @@ private[ciris] object ConfigFields {
             case Nil  => Nil
             case keys => List(missingCondition(keys))
           }
+    }
+
+  private def orConditions(nodes: List[ConfigNode]): List[ConfigCondition] = {
+    val partial = nodes.dropRight(1).map(partiallyLoaded) :+ false
+    val earlier =
+      nodes.zip(partial).scanLeft(List.empty[ConfigKey]) {
+        case (keys, (node, true)) => (keys ++ keysOf(node)).distinct
+        case (keys, _)            => keys
+      }
+    val qualified =
+      nodes.zip(earlier).flatMap { case (node, keys) =>
+        unloadedConditions(node).map(qualify(_, keys))
+      }
+    val exclusive =
+      if (partial.count(identity) == 1) onlyPartial(nodes, partial.indexOf(true)) else None
+
+    exclusive.getOrElse(conjunction(qualified))
+  }
+
+  private def onlyPartial(nodes: List[ConfigNode], index: Int): Option[List[ConfigCondition]] = {
+    val node = nodes(index)
+    val keys = keysOf(node)
+    val parallel = unloadedConditions(node) == List(anyMissingCondition(keys.map(List(_))))
+    conjunction(nodes.drop(index + 1).flatMap(unloadedConditions)) match {
+      case List(rest) if parallel && allMissing(rest) =>
+        val before = nodes.take(index).flatMap(unloadedConditions)
+        Some(conjunction(before :+ partialCondition(keys, missingGroups(rest).flatten)))
+      case _ =>
+        None
+    }
+  }
+
+  private def partiallyLoaded(node: ConfigNode): Boolean = {
+    val fields = walk(node, Context.initial).fields
+    val keys = keysOf(node)
+    fields.lengthCompare(1) > 0 && fields.forall(_.conditions.isEmpty) &&
+    clauses(unloadedConditions(node)).exists(group => !keys.forall(group.contains))
+  }
+
+  private def qualify(condition: ConfigCondition, keys: List[ConfigKey]): ConfigCondition =
+    condition match {
+      case condition: ConfigConditionImpl if keys.nonEmpty && !condition.qualified =>
+        val groups = condition.missing
+        val separator =
+          if (groups.lengthCompare(1) > 0 && groups.exists(_.lengthCompare(1) > 0)) ", if"
+          else " if"
+        condition.copy(
+          keys = (condition.keys ++ keys).distinct,
+          description = s"${condition.description}$separator ${missing(keys, plain)}",
+          markdown = s"${condition.markdown}$separator ${missing(keys, markdown)}",
+          qualified = true
+        )
+      case condition =>
+        condition
     }
 
   private def missingWhen(field: ConfigField): List[List[ConfigKey]] =
@@ -669,7 +723,10 @@ private[ciris] object ConfigFields {
     }
 
   private def allMissing(condition: ConfigCondition): Boolean =
-    missingGroups(condition).lengthCompare(1) == 0
+    condition match {
+      case condition: ConfigConditionImpl =>
+        condition.missing.lengthCompare(1) == 0 && !condition.qualified
+    }
 
   private def keyConjunction(node: ConfigNode): String =
     if (keyAlternatives(node)) "or" else "and"
@@ -873,6 +930,17 @@ private[ciris] object ConfigFields {
     }
   }
 
+  private def partialCondition(keys: List[ConfigKey], rest: List[ConfigKey]): ConfigCondition = {
+    val all = (keys ++ rest).distinct
+    condition(all, Nil, keys.map(key => (key :: rest).distinct)) { format =>
+      val described = describe(keys, format, "and")
+      val some =
+        if (keys.lengthCompare(2) == 0) s"exactly one of $described is missing"
+        else s"some but not all of $described are missing"
+      s"either ${joinClauses(List(some, missing(all, format)), "or")}"
+    }
+  }
+
   private def selectedCondition(keys: List[ConfigKey], conjunction: String): ConfigCondition =
     condition(keys, Nil, Nil) { format =>
       val value =
@@ -888,7 +956,14 @@ private[ciris] object ConfigFields {
   )(
     describe: Format => String
   ): ConfigCondition =
-    ConfigConditionImpl(keys, values, describe(plain), describe(markdown), missing)
+    ConfigConditionImpl(
+      keys = keys,
+      values = values,
+      description = describe(plain),
+      markdown = describe(markdown),
+      missing = missing,
+      qualified = false
+    )
 
   private def missing(keys: List[ConfigKey], format: Format): String = {
     val verb = if (keys.lengthCompare(1) == 0) "is" else "are"
