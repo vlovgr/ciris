@@ -868,7 +868,7 @@ private[ciris] object ConfigFields {
     condition(keys, Nil, groups) { format =>
       val description =
         if (groups.forall(_.lengthCompare(1) == 0)) s"${describe(keys, format, "or")} is missing"
-        else join(groups.map(missing(_, format)), "or")
+        else joinClauses(groups.map(missing(_, format)), "or")
       if (groups.lengthCompare(1) > 0) s"either $description" else description
     }
   }
@@ -941,6 +941,12 @@ private[ciris] object ConfigFields {
       case parts                         => parts.mkString
     }
 
+  private def joinClauses(clauses: List[String], conjunction: String): String =
+    clauses match {
+      case init :+ last if init.nonEmpty => s"${init.mkString(", ")}, $conjunction $last"
+      case clauses                       => clauses.mkString
+    }
+
   private final case class Format(text: String => String, code: String => String)
 
   private val plain: Format =
@@ -989,7 +995,7 @@ private[ciris] object ConfigFields {
         case ((sections, footnote), (conditions, fields)) =>
           val heading =
             if (conditions.isEmpty) Nil
-            else List(s"When ${conditions.map(_.markdown).mkString(" and ")}:")
+            else List(s"When ${joinClauses(conditions.map(_.markdown), "and")}:")
           val (table, footnotes) = renderTable(fields, footnote)
           (sections ++ heading ++ (table :: footnotes), footnote + footnotes.length)
       }
@@ -1112,7 +1118,7 @@ private[ciris] object ConfigFields {
       splits.zipWithIndex.map { case (((keys, conditions), value), index) =>
         val when =
           if (conditions.isEmpty) missing(keys, markdown)
-          else mergeAdjacent(conditions).map(_.markdown).mkString(" and ")
+          else joinClauses(mergeAdjacent(conditions).map(_.markdown), "and")
         val note = value.fold(s"Only when $when.")(value => s"Defaults to $value when $when.")
         s"${superscript(first + index)} $note"
       }
@@ -1249,7 +1255,7 @@ private[ciris] object ConfigFields {
       byConditions(entries)(_._1.conditions).flatMap { case (conditions, entries) =>
         val heading =
           if (conditions.isEmpty) Nil
-          else comment(s"When ${conditions.map(_.description).mkString(" and ")}:")
+          else comment(s"When ${joinClauses(conditions.map(_.description), "and")}:")
 
         paragraphs(entries) match {
           case first :: rest => (heading ++ first) :: rest
