@@ -81,7 +81,7 @@ object CustomRendererSuite extends FunSuite {
          |- Environment variable `TLS_CERT`: `String`, required, when environment variable `TLS` is `true`
          |- Environment variable `DB_HOST`: `String`
          |- Environment variable `DB_PORT`: `String`, defaults to `5432`
-         |- Environment variable `DB_URL`: `String`, required, when environment variable `DB_HOST` and `DB_PORT` are missing
+         |- Environment variable `DB_URL`: `String`, required, when environment variables `DB_HOST` and `DB_PORT` are missing
          |- Parameter `token` from AWS SSM: defaults to redacted, secret""".stripMargin,
       renderList(config.fields)
     )

@@ -888,9 +888,9 @@ private[ciris] object ConfigFields {
     }
 
   private def describe(keys: List[ConfigKey], format: Format, conjunction: String): String =
-    join(keyParts(keys, format), conjunction)
+    join(keyParts(keys, format, plural = conjunction == "and"), conjunction)
 
-  private def keyParts(keys: List[ConfigKey], format: Format): List[String] = {
+  private def keyParts(keys: List[ConfigKey], format: Format, plural: Boolean): List[String] = {
     val all = keys.toVector
 
     def kind(index: Int): Option[(String, String)] =
@@ -903,7 +903,8 @@ private[ciris] object ConfigFields {
 
       all(index) match {
         case ConfigKey.Named(prefix, name, suffix) =>
-          val before = if (prefix.isEmpty || same(index - 1)) "" else s"${format.text(prefix)} "
+          val shown = if (plural && same(index + 1)) pluralize(prefix) else prefix
+          val before = if (prefix.isEmpty || same(index - 1)) "" else s"${format.text(shown)} "
           val after = if (suffix.isEmpty || same(index + 1)) "" else s" ${format.text(suffix)}"
           val part = before + format.code(name) + after
           if (before.isEmpty) part else uncapitalize(part)
@@ -912,6 +913,17 @@ private[ciris] object ConfigFields {
       }
     }
   }
+
+  private val pluralIes: Pattern =
+    Pattern.compile(".*[^aeiou]y", Pattern.CASE_INSENSITIVE)
+
+  private val pluralEs: Pattern =
+    Pattern.compile(".*(?:s|x|z|ch|sh)", Pattern.CASE_INSENSITIVE)
+
+  private def pluralize(noun: String): String =
+    if (pluralIes.matcher(noun).matches) s"${noun.dropRight(1)}ies"
+    else if (pluralEs.matcher(noun).matches) s"${noun}es"
+    else s"${noun}s"
 
   private def join(parts: List[String], conjunction: String): String =
     parts match {
@@ -1099,7 +1111,7 @@ private[ciris] object ConfigFields {
   }
 
   private def keysCell(keys: List[ConfigKey]): String =
-    keyParts(keys, markdown) match {
+    keyParts(keys, markdown, plural = false) match {
       case first :: rest => (first.capitalize :: rest).mkString(" or ")
       case Nil           => ""
     }
