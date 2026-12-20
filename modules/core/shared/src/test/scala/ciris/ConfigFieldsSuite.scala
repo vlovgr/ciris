@@ -255,6 +255,7 @@ object ConfigFieldsSuite extends FunSuite {
 
   test("alt.or") {
     val value = (env("A"), env("B")).parMapN(_ + _).or(env("C")).alt(env("D"))
+    val nested = env("A").or(env("B").alt((env("C"), env("D")).parMapN(_ + _))).alt(env("E"))
 
     val missing =
       List("either environment variable A or B is missing", "environment variable C is missing")
@@ -306,7 +307,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `D` | `String` | Yes      |"""
       ) and
       checkMarkdown(
-        env("A").or(env("B").alt((env("C"), env("D")).parMapN(_ + _))).alt(env("E")),
+        nested,
         """|| Key                      | Type     | Required |
            || ------------------------ | -------- | -------- |
            || Environment variable `A` | `String` | No       |
@@ -317,7 +318,7 @@ object ConfigFieldsSuite extends FunSuite {
            || ------------------------ | -------- | -------- |
            || Environment variable `B` | `String` | No       |
            |
-           |When environment variable `A` is missing and environment variable `B` is missing:
+           |When environment variables `A` and `B` are missing:
            |
            || Key                      | Type     | Required |
            || ------------------------ | -------- | -------- |
@@ -329,6 +330,20 @@ object ConfigFieldsSuite extends FunSuite {
            || Key                      | Type     | Required |
            || ------------------------ | -------- | -------- |
            || Environment variable `E` | `String` | Yes      |"""
+      ) and
+      expect.eql(
+        """|# A=
+           |
+           |# When environment variable A is missing:
+           |# B=
+           |
+           |# When environment variables A and B are missing:
+           |# C=
+           |# D=
+           |
+           |# When environment variables A and B are missing and either environment variable C or D is missing:
+           |# E=""".stripMargin,
+        nested.fields.renderEnvFile
       )
   }
 
@@ -934,6 +949,11 @@ object ConfigFieldsSuite extends FunSuite {
       ).parImapN((_, _))(identity)
         .default((("x", "y"), "z"))
 
+    val optional =
+      ((env("A"), env("B").option).parTupled.alt(default(("a", Option("b")))), env("C"))
+        .parImapN((_, _))(identity)
+        .default((("x", Option.empty[String]), "z"))
+
     def values[A](value: ConfigValue[Effect, A]): List[List[String]] =
       value.fields.toList.map(_.defaults.flatMap(_.value))
 
@@ -979,6 +999,20 @@ object ConfigFieldsSuite extends FunSuite {
            |² Defaults to `(x,y)` when either environment variable `A` or `C` is missing and environment variable `B` is missing.
            |
            |³ Only when either environment variable `A` or `C` is missing and environment variable `B` is missing."""
+      ) and
+      checkMarkdown(
+        optional,
+        """|| Key                      | Type     | Default | Required |
+           || ------------------------ | -------- | ------- | -------- |
+           || Environment variable `A` | `String` |         | No¹,²    |
+           || Environment variable `B` | `String` |         | No¹,²    |
+           || Environment variable `C` | `String` | `z`³    | No³      |
+           |
+           |¹ Defaults to `(a,Some(b))` when environment variable `A` is missing.
+           |
+           |² Defaults to `(x,None)` when environment variables `A` and `C` are missing.
+           |
+           |³ Only when environment variables `A` and `C` are missing."""
       ) and
       expect.eql(List(List("(a,c)", "(x,y)"), Nil, List("z")), values(alternative)) and
       expect.eql(List(List("(x,y)"), Nil), values(replaced))

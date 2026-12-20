@@ -422,7 +422,7 @@ private[ciris] object ConfigFields {
       else List(missingCondition(later.flatMap(keysOf).distinct))
     val (laterKeys, conditions) =
       conjunction(missingCondition(keysOf(others(index))) :: laterConditions) match {
-        case List(all) if missingGroups(all).lengthCompare(1) == 0 =>
+        case List(all) if allMissing(all) =>
           (missingGroups(all).flatten, Nil)
         case conditions => (keys, conditions)
       }
@@ -654,12 +654,22 @@ private[ciris] object ConfigFields {
     }
 
   private def conjunction(conditions: List[ConfigCondition]): List[ConfigCondition] = {
-    val all = (condition: ConfigCondition) => missingGroups(condition).lengthCompare(1) == 0
-    val keys = conditions.filter(all).flatMap(missingGroups).flatten.distinct
-    val (before, after) = conditions.distinct.span(!all(_))
+    val keys = conditions.filter(allMissing).flatMap(missingGroups).flatten.distinct
+    val (before, after) = conditions.distinct.span(!allMissing(_))
     val merged = if (keys.isEmpty) Nil else List(missingCondition(keys))
-    before ++ merged ++ after.filterNot(all)
+    before ++ merged ++ after.filterNot(allMissing)
   }
+
+  private def mergeAdjacent(conditions: List[ConfigCondition]): List[ConfigCondition] =
+    conditions.foldRight(List.empty[ConfigCondition]) {
+      case (condition, next :: rest) if allMissing(condition) && allMissing(next) =>
+        missingCondition((missingGroups(condition) ++ missingGroups(next)).flatten.distinct) :: rest
+      case (condition, rest) =>
+        condition :: rest
+    }
+
+  private def allMissing(condition: ConfigCondition): Boolean =
+    missingGroups(condition).lengthCompare(1) == 0
 
   private def keyConjunction(node: ConfigNode): String =
     if (keyAlternatives(node)) "or" else "and"
@@ -962,7 +972,7 @@ private[ciris] object ConfigFields {
   ): List[(List[ConfigCondition], List[A])] = {
     val groups =
       items.foldLeft(List.empty[(List[ConfigCondition], List[A])]) { case (groups, item) =>
-        val key = conditions(item)
+        val key = mergeAdjacent(conditions(item))
         groups.indexWhere(_._1 == key) match {
           case -1    => groups :+ ((key, List(item)))
           case index => groups.updated(index, (key, groups(index)._2 :+ item))
@@ -1102,7 +1112,7 @@ private[ciris] object ConfigFields {
       splits.zipWithIndex.map { case (((keys, conditions), value), index) =>
         val when =
           if (conditions.isEmpty) missing(keys, markdown)
-          else conditions.map(_.markdown).mkString(" and ")
+          else mergeAdjacent(conditions).map(_.markdown).mkString(" and ")
         val note = value.fold(s"Only when $when.")(value => s"Defaults to $value when $when.")
         s"${superscript(first + index)} $note"
       }
