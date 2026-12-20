@@ -195,7 +195,7 @@ object ConfigFieldsSuite extends FunSuite {
            || ------------------------ | -------- | -------- |
            || Environment variable `C` | `String` | No²      |
            |
-           |² Defaults to `(a,b)` when environment variables `A` and `B` are missing."""
+           |² Defaults to `(a,b)` when environment variables `A`, `B` and `C` are missing."""
       ) and
       checkMarkdown(
         env("A").default("a").alt((env("B"), env("C")).parMapN(_ + _)),
@@ -212,7 +212,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `B` | `String` | No²      |
            || Environment variable `C` | `String` | No²      |
            |
-           |² Defaults to `a` when either environment variable `B` or `C` is missing."""
+           |² Defaults to `a` when environment variable `A` is missing, and either environment variable `B` or `C` is missing."""
       )
   }
 
@@ -379,7 +379,7 @@ object ConfigFieldsSuite extends FunSuite {
          || ------------------------ | -------- | -------- |
          || Environment variable `D` | `String` | No⁵      |
          |
-         |⁵ Only when environment variables `A`, `B` and `C` are missing."""
+         |⁵ Only when environment variables `A`, `B`, `C` and `D` are missing."""
     ) and
       checkMarkdown(
         alternative.alt(env("D").default("d")),
@@ -419,7 +419,7 @@ object ConfigFieldsSuite extends FunSuite {
            || ------------------------ | -------- | -------- |
            || Environment variable `C` | `String` | No²      |
            |
-           |² Only when environment variable `A` is missing."""
+           |² Only when environment variables `A` and `C` are missing."""
       ) and
       checkMarkdown(
         env("A").or(env("B").default("b")).alt((env("C"), env("D")).parMapN(_ + _)),
@@ -1346,7 +1346,35 @@ object ConfigFieldsSuite extends FunSuite {
          || Key                             | Type     | Required |
          || ------------------------------- | -------- | -------- |
          || Environment variable `TLS_CERT` | `String` | Yes      |"""
-    )
+    ) and
+      checkMarkdown(
+        env("USE_TLS")
+          .as[Boolean]
+          .ifS(
+            env("A").default("a").or((env("B"), env("C")).parMapN(_ + _)),
+            ConfigValue.default("none")
+          ),
+        """|| Key                            | Type      | Required |
+           || ------------------------------ | --------- | -------- |
+           || Environment variable `USE_TLS` | `Boolean` | Yes      |
+           |
+           |When environment variable `USE_TLS` is `true`:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No¹      |
+           |
+           |¹ Defaults to `a` when environment variables `A`, `B` and `C` are missing.
+           |
+           |When environment variable `USE_TLS` is `true`, and environment variable `A` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `B` | `String` | No²      |
+           || Environment variable `C` | `String` | No²      |
+           |
+           |² Defaults to `a` when environment variables `A`, `B` and `C` are missing."""
+      )
   }
 
   test("key.combined") {
@@ -1462,7 +1490,7 @@ object ConfigFieldsSuite extends FunSuite {
            || ------------------------ | -------- | -------- |
            || Environment variable `C` | `String` | No¹      |
            |
-           |¹ Only when environment variables `A` and `B` are missing."""
+           |¹ Only when environment variables `A`, `B` and `C` are missing."""
       )
   }
 
@@ -1735,7 +1763,7 @@ object ConfigFieldsSuite extends FunSuite {
          || Environment variable `B` | `String` | No²      |
          || Environment variable `C` | `String` | No²      |
          |
-         |² Defaults to `a` when environment variables `B` and `C` are missing."""
+         |² Defaults to `a` when environment variables `A`, `B` and `C` are missing."""
     ) and
       checkMarkdown(
         env("A").default("a").or((env("B"), env("C")).mapN(_ + _)),
@@ -1752,7 +1780,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `B` | `String` | No²      |
            || Environment variable `C` | `String` | No²      |
            |
-           |² Defaults to `a` when environment variable `B` is missing."""
+           |² Defaults to `a` when environment variables `A` and `B` are missing."""
       ) and
       checkMarkdown(
         env("A").redacted.default("a").or(alternative),
@@ -1769,7 +1797,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `B` | `String` | No²      |
            || Environment variable `C` | `String` | No²      |
            |
-           |² Defaults to a redacted value when environment variables `B` and `C` are missing."""
+           |² Defaults to a redacted value when environment variables `A`, `B` and `C` are missing."""
       ) and
       checkMarkdown(
         env("A").option.or(alternative.map(Option(_))),
@@ -1784,7 +1812,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `B` | `String` | No¹      |
            || Environment variable `C` | `String` | No¹      |
            |
-           |¹ Only when environment variables `B` and `C` are missing."""
+           |¹ Only when environment variables `A`, `B` and `C` are missing."""
       ) and
       checkMarkdown(
         (env("A"), env("B")).parMapN(_ + _).default("ab").or(env("C")),
@@ -1803,7 +1831,7 @@ object ConfigFieldsSuite extends FunSuite {
            || ------------------------ | -------- | -------- |
            || Environment variable `C` | `String` | No³      |
            |
-           |³ Defaults to `ab` when environment variable `C` is missing."""
+           |³ Defaults to `ab` when environment variables `A`, `B` and `C` are missing."""
       ) and
       checkMarkdown(
         (env("A").default("a"), env("B").default("b")).parMapN(_ + _).or(env("C")),
@@ -1854,7 +1882,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `B` | `Int`            | No²      |
            || Environment variable `C` | `FiniteDuration` | No²      |
            |
-           |² Only when environment variables `B` and `C` are missing."""
+           |² Only when environment variables `A`, `B` and `C` are missing."""
       ) and
       checkMarkdown(
         env("A")
@@ -1912,7 +1940,7 @@ object ConfigFieldsSuite extends FunSuite {
          || Environment variable `B` | `Int`            | No²      |
          || Environment variable `C` | `FiniteDuration` | No²      |
          |
-         |² Only when environment variables `B` and `C` are missing."""
+         |² Only when environment variables `A`, `B` and `C` are missing."""
     ) and
       expect.eql(
         "# A=8080\n\n# When environment variable A is missing:\n# B=\n# C=",
@@ -1949,7 +1977,7 @@ object ConfigFieldsSuite extends FunSuite {
          || Environment variable `B` | `String` | No¹      |
          || Environment variable `C` | `String` | No¹      |
          |
-         |¹ Defaults to `bc` when environment variables `B` and `C` are missing."""
+         |¹ Defaults to `bc` when environment variables `A`, `B` and `C` are missing."""
 
     checkMarkdown(env("A").default("a").or(alternative.default("bc")), expected) and
       checkMarkdown(env("A").default("a").alt(alternative.default("bc")), expected) and
@@ -1970,7 +1998,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `B` | `String` | No¹      |
            || Environment variable `C` | `String` | No¹      |
            |
-           |¹ Only when environment variables `B` and `C` are missing."""
+           |¹ Only when environment variables `A`, `B` and `C` are missing."""
       ) and
       checkMarkdown(
         env("A").default("a").or(env("B").default("b")).or((env("C"), env("D")).parMapN(_ + _)),
@@ -1984,7 +2012,7 @@ object ConfigFieldsSuite extends FunSuite {
            || ------------------------ | -------- | -------- |
            || Environment variable `B` | `String` | No¹      |
            |
-           |¹ Defaults to `b` when environment variables `B`, `C` and `D` are missing.
+           |¹ Defaults to `b` when environment variables `A`, `B`, `C` and `D` are missing.
            |
            |When environment variables `A` and `B` are missing:
            |
@@ -1993,7 +2021,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `C` | `String` | No²      |
            || Environment variable `D` | `String` | No²      |
            |
-           |² Defaults to `b` when environment variables `C` and `D` are missing."""
+           |² Defaults to `b` when environment variables `A`, `B`, `C` and `D` are missing."""
       )
   }
 

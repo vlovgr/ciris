@@ -454,12 +454,11 @@ private[ciris] object ConfigFields {
     val implied = keys.forall(key => unloaded.exists(missingGroups(_).forall(_.contains(key))))
     val missing = if (skipPartial && !implied) List(missingCondition(keys)) else Nil
     val lastKeys = keysOf(last)
+    val unloadedLast = unloadedConditions(last)
+    val others = unloadedLast.filterNot(missingGroups(_) == List(lastKeys))
     val conditions =
-      if (!skipPartial) Nil
-      else
-        conjunction(
-          missing ++ unloadedConditions(last).filterNot(missingGroups(_) == List(lastKeys))
-        )
+      if (!skipPartial || (missing.isEmpty && others.isEmpty)) Nil
+      else conjunction(missing ++ unloadedLast)
     val value = topDefault(node).getOrElse(Absent)
     defaultOf(root(Pending(value, lastKeys, conditions, combined = true)), secret)
       .copy(encoded = false)
@@ -1076,14 +1075,18 @@ private[ciris] object ConfigFields {
           val heading =
             if (conditions.isEmpty) Nil
             else List(s"When ${joinClauses(conditions.map(_.markdown), "and")}:")
-          val (table, footnotes) = renderTable(fields, footnote)
+          val (table, footnotes) = renderTable(fields, conditions, footnote)
           (sections ++ heading ++ (table :: footnotes), footnote + footnotes.length)
       }
 
     sections.mkString("\n\n")
   }
 
-  private def renderTable(fields: List[ConfigField], first: Int): (String, List[String]) = {
+  private def renderTable(
+    fields: List[ConfigField],
+    section: List[ConfigCondition],
+    first: Int
+  ): (String, List[String]) = {
     type Note = ((List[ConfigKey], List[ConfigCondition]), Option[String])
 
     def valued(default: ConfigDefault): Boolean =
@@ -1195,10 +1198,13 @@ private[ciris] object ConfigFields {
     val table = (header :: separator :: rows).mkString("\n")
 
     val notes =
-      splits.zipWithIndex.map { case (((keys, conditions), value), index) =>
-        val when =
-          if (conditions.isEmpty) missing(keys, markdown)
-          else joinClauses(mergeAdjacent(conditions).map(_.markdown), "and")
+      splits.zipWithIndex.map { case (split @ (_, value), index) =>
+        val own = conditionsOf(split)
+        val fallbacks =
+          section.filter(condition =>
+            missingGroups(condition).nonEmpty && !holds(condition, clauses(own))
+          )
+        val when = joinClauses(conjunction(fallbacks ++ own).map(_.markdown), "and")
         val note = value.fold(s"Only when $when.")(value => s"Defaults to $value when $when.")
         s"${superscript(first + index)} $note"
       }
