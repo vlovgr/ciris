@@ -587,6 +587,27 @@ object ConfigFieldsSuite extends FunSuite {
            || Key                             | Type  | Required |
            || ------------------------------- | ----- | -------- |
            || Environment variable `API_PORT` | `Int` | Yes      |"""
+      ) and
+      checkMarkdown(
+        env("APP_ENV").as[Environment].option.cases(options) {
+          case Some(Production) => env("API_PORT").as[Int]
+          case _                => env("LOCAL_PORT").as[Int]
+        },
+        """|| Key                            | Type          | Required |
+           || ------------------------------ | ------------- | -------- |
+           || Environment variable `APP_ENV` | `Environment` | No       |
+           |
+           |When environment variable `APP_ENV` is missing, `Local` or `Testing`:
+           |
+           || Key                               | Type  | Required |
+           || --------------------------------- | ----- | -------- |
+           || Environment variable `LOCAL_PORT` | `Int` | Yes      |
+           |
+           |When environment variable `APP_ENV` is `Production`:
+           |
+           || Key                             | Type  | Required |
+           || ------------------------------- | ----- | -------- |
+           || Environment variable `API_PORT` | `Int` | Yes      |"""
       )
   }
 
@@ -990,10 +1011,10 @@ object ConfigFieldsSuite extends FunSuite {
 
     checkMarkdown(
       value,
-      """|| Key                      | Type     | Default    | Required |
-         || ------------------------ | -------- | ---------- | -------- |
-         || Environment variable `A` | `String` | `x`, `y1`¹ | No       |
-         || Environment variable `B` | `String` | `y2`¹      | No¹      |
+      """|| Key                      | Type     | Default      | Required |
+         || ------------------------ | -------- | ------------ | -------- |
+         || Environment variable `A` | `String` | `x` or `y1`¹ | No       |
+         || Environment variable `B` | `String` | `y2`¹        | No¹      |
          |
          |¹ Only when environment variables `A` and `B` are missing."""
     ) and
@@ -2422,6 +2443,8 @@ object ConfigFieldsSuite extends FunSuite {
     val timeout =
       env("TIMEOUT").as[FiniteDuration].or(env("TIMEOUT_SECONDS").as[Int].map(_.seconds))
 
+    val millis = timeout.or(prop("timeout.millis").as[Long].map(_.millis))
+
     expect.eql(List(Some("Int")), typeNames(env("A").as[Int].or(prop("b").as[Int]))) and
       expect.eql(List(Some("FiniteDuration or Int")), typeNames(timeout)) and
       checkMarkdown(
@@ -2429,6 +2452,12 @@ object ConfigFieldsSuite extends FunSuite {
         """|| Key                                                 | Type                      | Required |
            || --------------------------------------------------- | ------------------------- | -------- |
            || Environment variable `TIMEOUT` or `TIMEOUT_SECONDS` | `FiniteDuration` or `Int` | Yes      |"""
+      ) and
+      checkMarkdown(
+        millis,
+        """|| Key                                                                                   | Type                              | Required |
+           || ------------------------------------------------------------------------------------- | --------------------------------- | -------- |
+           || Environment variable `TIMEOUT`, `TIMEOUT_SECONDS` or system property `timeout.millis` | `FiniteDuration`, `Int` or `Long` | Yes      |"""
       )
   }
 

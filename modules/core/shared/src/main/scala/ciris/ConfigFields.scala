@@ -857,7 +857,7 @@ private[ciris] object ConfigFields {
   ): ConfigCondition =
     condition(keys, values, Nil) { format =>
       val described = (if (orMissing) List("missing") else Nil) ++ values.map(format.code)
-      s"${subject(keys, format, conjunction)} is ${described.mkString(" or ")}"
+      s"${subject(keys, format, conjunction)} is ${join(described, "or")}"
     }
 
   private def missingCondition(keys: List[ConfigKey]): ConfigCondition =
@@ -1085,14 +1085,14 @@ private[ciris] object ConfigFields {
         "Description" -> fields.map(field => field.description.fold("")(singleLine)),
         "Type" -> fields.map(field => field.typeName.fold("")(typeCell)),
         "Default" -> fields.map { field =>
-          shown(field)
-            .map { default =>
+          val values =
+            shown(field).map { default =>
               val note: Note = (usage(default), None)
               val footnote = if (split(field, default)) footnotes.get(note) else None
               val value = if (default.redacted) "Redacted" else default.value.fold("")(code)
               value + footnote.fold("")(superscript)
             }
-            .mkString(", ")
+          join(values, "or")
         },
         "Required" -> fields.map { field =>
           optionalWhen(field).flatMap(footnotes.get).sorted match {
@@ -1133,7 +1133,7 @@ private[ciris] object ConfigFields {
 
   private def keysCell(keys: List[ConfigKey]): String =
     keyParts(keys, markdown, plural = false) match {
-      case first :: rest => (first.capitalize :: rest).mkString(" or ")
+      case first :: rest => join(first.capitalize :: rest, "or")
       case Nil           => ""
     }
 
@@ -1141,7 +1141,7 @@ private[ciris] object ConfigFields {
     text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
 
   private def typeCell(typeName: String): String =
-    typeName.split(" or ").map(name => code(simpleName(name))).mkString(" or ")
+    join(typeName.split(" or ").toList.map(name => code(simpleName(name))), "or")
 
   private def code(value: String): String = {
     val text = value.replace("\r", "\\r").replace("\n", "\\n") match {
