@@ -2335,7 +2335,7 @@ object ConfigFieldsSuite extends FunSuite {
          || --------------------------- | -------- | -------- |
          || Environment variable `PORT` | `String` | Yes      |
          |
-         |When selected by environment variable `PORT`:
+         |When the value of environment variable `PORT` requires it:
          |
          || Key                           | Type     | Required |
          || ----------------------------- | -------- | -------- |
@@ -2347,7 +2347,25 @@ object ConfigFieldsSuite extends FunSuite {
            || ------------------------------------------ | -------- | -------- |
            || Environment variable `PORT` or `HTTP_PORT` | `String` | Yes      |
            |
-           |When selected by the value of environment variable `PORT` or `HTTP_PORT`:
+           |When the value of environment variable `PORT` or `HTTP_PORT` requires it:
+           |
+           || Key                           | Type     | Required |
+           || ----------------------------- | -------- | -------- |
+           || Environment variable `OFFSET` | `String` | Yes      |"""
+      ) and
+      checkMarkdown(
+        env("A").as[Int].or(env("PORT").map(_.asLeft[Int]).select(offset)),
+        """|| Key                      | Type  | Required |
+           || ------------------------ | ----- | -------- |
+           || Environment variable `A` | `Int` | No       |
+           |
+           |When environment variable `A` is missing:
+           |
+           || Key                         | Type     | Required |
+           || --------------------------- | -------- | -------- |
+           || Environment variable `PORT` | `String` | Yes      |
+           |
+           |When environment variable `A` is missing, and the value of environment variable `PORT` requires it:
            |
            || Key                           | Type     | Required |
            || ----------------------------- | -------- | -------- |

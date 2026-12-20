@@ -874,7 +874,12 @@ private[ciris] object ConfigFields {
   }
 
   private def selectedCondition(keys: List[ConfigKey], conjunction: String): ConfigCondition =
-    condition(keys, Nil, Nil)(format => s"selected by ${subject(keys, format, conjunction)}")
+    condition(keys, Nil, Nil) { format =>
+      val value =
+        if (keys.isEmpty) "the value"
+        else s"the value of ${describe(keys, format, conjunction)}"
+      s"$value requires it"
+    }
 
   private def condition(
     keys: List[ConfigKey],
