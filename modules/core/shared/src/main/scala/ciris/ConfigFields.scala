@@ -1088,13 +1088,13 @@ private[ciris] object ConfigFields {
 
   def renderMarkdown(fields: List[ConfigField]): String = {
     val (sections, _) =
-      byConditions(fields)(_.conditions).foldLeft((List.empty[String], 1)) {
-        case ((sections, footnote), (conditions, fields)) =>
+      byConditions(fields)(_.conditions).foldLeft((List.empty[String], Map.empty[String, Int])) {
+        case ((sections, numbers), (conditions, fields)) =>
           val heading =
             if (conditions.isEmpty) Nil
             else List(s"When ${joinClauses(conditions.map(_.markdown), "and")}:")
-          val (table, footnotes) = renderTable(fields, conditions, footnote)
-          (sections ++ heading ++ (table :: footnotes), footnote + footnotes.length)
+          val (table, footnotes, numbered) = renderTable(fields, conditions, numbers)
+          (sections ++ heading ++ (table :: footnotes), numbered)
       }
 
     sections.mkString("\n\n")
@@ -1103,8 +1103,8 @@ private[ciris] object ConfigFields {
   private def renderTable(
     fields: List[ConfigField],
     section: List[ConfigCondition],
-    first: Int
-  ): (String, List[String]) = {
+    numbers: Map[String, Int]
+  ): (String, List[String], Map[String, Int]) = {
     type Note = ((List[ConfigKey], List[ConfigCondition]), Option[String])
 
     def valued(default: ConfigDefault): Boolean =
@@ -1172,7 +1172,24 @@ private[ciris] object ConfigFields {
           optionalWhen(field)
       }.distinct
 
-    val footnotes = splits.zipWithIndex.map { case (note, index) => (note, first + index) }.toMap
+    def text(split: Note): String = {
+      val own = conditionsOf(split)
+      val fallbacks =
+        section.filter(condition =>
+          missingGroups(condition).nonEmpty && !holds(condition, clauses(own))
+        )
+      val when = joinClauses(conjunction(fallbacks ++ own).map(_.markdown), "and")
+      split._2.fold(s"Only when $when.")(value => s"Defaults to $value when $when.")
+    }
+
+    val texts = splits.map(split => (split, text(split)))
+
+    val numbered =
+      texts.foldLeft(numbers) { case (numbers, (_, text)) =>
+        if (numbers.contains(text)) numbers else numbers.updated(text, numbers.size + 1)
+      }
+
+    val footnotes = texts.map { case (split, text) => (split, numbered(text)) }.toMap
 
     val columns =
       List(
@@ -1190,7 +1207,7 @@ private[ciris] object ConfigFields {
           join(values, "or")
         },
         "Required" -> fields.map { field =>
-          optionalWhen(field).flatMap(footnotes.get).sorted match {
+          optionalWhen(field).flatMap(footnotes.get).distinct.sorted match {
             case _ if !field.optional => "Yes"
             case notes                => s"No${notes.map(superscript).mkString(",")}"
           }
@@ -1215,18 +1232,9 @@ private[ciris] object ConfigFields {
     val table = (header :: separator :: rows).mkString("\n")
 
     val notes =
-      splits.zipWithIndex.map { case (split @ (_, value), index) =>
-        val own = conditionsOf(split)
-        val fallbacks =
-          section.filter(condition =>
-            missingGroups(condition).nonEmpty && !holds(condition, clauses(own))
-          )
-        val when = joinClauses(conjunction(fallbacks ++ own).map(_.markdown), "and")
-        val note = value.fold(s"Only when $when.")(value => s"Defaults to $value when $when.")
-        s"${superscript(first + index)} $note"
-      }
+      texts.map(_._2).distinct.sortBy(numbered).map(text => s"${superscript(numbered(text))} $text")
 
-    (table, notes)
+    (table, notes, numbered)
   }
 
   private def keysCell(keys: List[ConfigKey]): String =
