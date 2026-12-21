@@ -2589,6 +2589,18 @@ object ConfigFieldsSuite extends FunSuite {
         """|| Key                                                                                   | Type                              | Required |
            || ------------------------------------------------------------------------------------- | --------------------------------- | -------- |
            || Environment variable `TIMEOUT`, `TIMEOUT_SECONDS` or system property `timeout.millis` | `FiniteDuration`, `Int` or `Long` | Yes      |"""
+      ) and
+      checkMarkdown(
+        env("A").as[Int].or(env("B").as[Long].map(_.toInt)).or(env("C").as[Int]),
+        """|| Key                                  | Type                   | Required |
+           || ------------------------------------ | ---------------------- | -------- |
+           || Environment variable `A`, `B` or `C` | `Int`, `Long` or `Int` | Yes      |"""
+      ) and
+      checkMarkdown(
+        env("A").as[Int].or(env("B").as[Int]).alt(env("C").as[Long].map(_.toInt)),
+        """|| Key                                  | Type                   | Required |
+           || ------------------------------------ | ---------------------- | -------- |
+           || Environment variable `A`, `B` or `C` | `Int`, `Int` or `Long` | Yes      |"""
       )
   }
 

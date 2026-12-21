@@ -771,7 +771,18 @@ private[ciris] object ConfigFields {
     if (fields.isEmpty) None
     else {
       val keys = fields.flatMap(_.keys).distinct
-      val typeNames = fields.flatMap(_.typeName).distinct
+      val keyTypeNames =
+        fields.flatMap { field =>
+          field.typeName.map(_.split(" or ").toList) match {
+            case Some(name :: Nil) => field.keys.map(_ => Some(name))
+            case Some(names) if names.lengthCompare(field.keys.length) == 0 => names.map(Some(_))
+            case _ => field.keys.map(_ => None)
+          }
+        }
+      val aligned =
+        keyTypeNames.lengthCompare(keys.length) == 0 && keyTypeNames.forall(_.isDefined) &&
+          keyTypeNames.distinct.lengthCompare(1) > 0
+      val typeNames = if (aligned) keyTypeNames.flatten else fields.flatMap(_.typeName).distinct
       val secret = fields.exists(_.secret)
       val defaults = fields.map(_.defaults).filter(_.nonEmpty).lastOption.getOrElse(Nil)
       Some(
