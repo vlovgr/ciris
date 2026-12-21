@@ -994,10 +994,18 @@ private[ciris] object ConfigFields {
       case keys     => s"the value of ${describe(keys, format, conjunction)}"
     }
 
-  private def describe(keys: List[ConfigKey], format: Format, conjunction: String): String =
-    join(keyParts(keys, format, plural = conjunction == "and"), conjunction)
+  private def describe(keys: List[ConfigKey], format: Format, conjunction: String): String = {
+    val groups = keyParts(keys, format, plural = conjunction == "and")
+    if (conjunction != "and") join(groups.flatten, conjunction)
+    else if (groups.lengthCompare(2) > 0) joinClauses(groups.map(join(_, "and")), "and")
+    else join(groups.map(join(_, "and")), "and")
+  }
 
-  private def keyParts(keys: List[ConfigKey], format: Format, plural: Boolean): List[String] = {
+  private def keyParts(
+    keys: List[ConfigKey],
+    format: Format,
+    plural: Boolean
+  ): List[List[String]] = {
     val all = keys.toVector
 
     def kind(index: Int): Option[(String, String)] =
@@ -1005,18 +1013,24 @@ private[ciris] object ConfigFields {
         case ConfigKey.Named(prefix, _, suffix) if prefix.nonEmpty => (prefix, suffix)
       }
 
-    all.indices.toList.map { index =>
+    all.indices.toList.foldRight(List.empty[List[String]]) { (index, groups) =>
       def same(other: Int): Boolean = kind(index).isDefined && kind(other) == kind(index)
 
-      all(index) match {
-        case ConfigKey.Named(prefix, name, suffix) =>
-          val shown = if (plural && same(index + 1)) pluralize(prefix) else prefix
-          val before = if (prefix.isEmpty || same(index - 1)) "" else s"${format.text(shown)} "
-          val after = if (suffix.isEmpty || same(index + 1)) "" else s" ${format.text(suffix)}"
-          val part = before + format.code(name) + after
-          if (before.isEmpty) part else uncapitalize(part)
-        case key =>
-          uncapitalize(format.text(key.description))
+      val part =
+        all(index) match {
+          case ConfigKey.Named(prefix, name, suffix) =>
+            val shown = if (plural && same(index + 1)) pluralize(prefix) else prefix
+            val before = if (prefix.isEmpty || same(index - 1)) "" else s"${format.text(shown)} "
+            val after = if (suffix.isEmpty || same(index + 1)) "" else s" ${format.text(suffix)}"
+            val part = before + format.code(name) + after
+            if (before.isEmpty) part else uncapitalize(part)
+          case key =>
+            uncapitalize(format.text(key.description))
+        }
+
+      groups match {
+        case group :: rest if same(index + 1) => (part :: group) :: rest
+        case groups                           => List(part) :: groups
       }
     }
   }
@@ -1238,7 +1252,7 @@ private[ciris] object ConfigFields {
   }
 
   private def keysCell(keys: List[ConfigKey]): String =
-    keyParts(keys, markdown, plural = false) match {
+    keyParts(keys, markdown, plural = false).flatten match {
       case first :: rest => join(first.capitalize :: rest, "or")
       case Nil           => ""
     }

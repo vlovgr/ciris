@@ -1372,7 +1372,7 @@ object ConfigFieldsSuite extends FunSuite {
         .or(env("F").map(f => (f, f, f, f, f)))
 
     val description =
-      "environment variable A, system property b, environment variable C, parameters d and e from AWS SSM are missing"
+      "environment variable A, system property b, environment variable C, and parameters d and e from AWS SSM are missing"
 
     checkMarkdown(
       parameter("d").or(parameter("e")),
@@ -1425,6 +1425,10 @@ object ConfigFieldsSuite extends FunSuite {
       expect.eql(
         List("addresses a and b are missing"),
         conditions((address("a"), address("b")).parTupled.or(fallback))
+      ) and
+      expect.eql(
+        List("environment variable A and system properties b and c are missing"),
+        conditions((env("A"), prop("b"), prop("c")).parTupled.or(env("D").map(d => (d, d, d))))
       )
   }
 
