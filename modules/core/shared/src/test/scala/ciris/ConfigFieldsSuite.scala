@@ -1034,6 +1034,24 @@ object ConfigFieldsSuite extends FunSuite {
       expect.eql(List(List(List(port)), List(List(port))), fields.map(_.defaults.map(_.keys)))
   }
 
+  test("default.split.combined") {
+    checkMarkdown(
+      ((env("A"), env("B")).parTupled, (env("C"), env("D")).parTupled)
+        .parImapN((_, _))(identity)
+        .default((("a", "b"), ("c", "d"))),
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No¹      |
+         || Environment variable `B` | `String` | No¹      |
+         || Environment variable `C` | `String` | No²      |
+         || Environment variable `D` | `String` | No²      |
+         |
+         |¹ Defaults to `(a,b)` when environment variables `A`, `B`, `C` and `D` are missing.
+         |
+         |² Defaults to `(c,d)` when environment variables `A`, `B`, `C` and `D` are missing."""
+    )
+  }
+
   test("default.split.inner") {
     val value =
       (env("A").default("x"), env("B")).parImapN((_, _))(identity).default(("y1", "y2"))

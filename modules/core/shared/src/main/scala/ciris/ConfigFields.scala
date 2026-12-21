@@ -1141,14 +1141,16 @@ private[ciris] object ConfigFields {
     def described(default: ConfigDefault): Note =
       (usage(default), Some(if (default.redacted) "a redacted value" else code(default.value.get)))
 
-    val combined =
-      fields.flatMap(_.defaults.filter(default => default.combined && valued(default)))
-
-    def note(default: ConfigDefault): Note =
-      combined
-        .find(other => default.combined && usage(other) == usage(default))
-        .map(described)
-        .getOrElse((usage(default), None))
+    def note(field: ConfigField)(default: ConfigDefault): Note =
+      if (!default.combined) (usage(default), None)
+      else if (valued(default)) described(default)
+      else
+        fields
+          .takeWhile(_ ne field)
+          .flatMap(_.defaults)
+          .filter(other => other.combined && valued(other) && usage(other) == usage(default))
+          .lastOption
+          .fold((usage(default), None): Note)(described)
 
     def implied(field: ConfigField)(condition: ConfigCondition): Boolean =
       holds(condition, missingWhen(field))
@@ -1157,7 +1159,7 @@ private[ciris] object ConfigFields {
       val conditions =
         if (default.conditions.isEmpty) List(missingCondition(default.keys))
         else default.conditions
-      conditions.forall(implied(field)) && note(default)._2.isEmpty
+      conditions.forall(implied(field)) && note(field)(default)._2.isEmpty
     }
 
     def conditionsOf(note: Note): List[ConfigCondition] =
@@ -1170,7 +1172,7 @@ private[ciris] object ConfigFields {
       conditionsOf(second).forall(holds(_, clauses(conditionsOf(first))))
 
     def optionalWhen(field: ConfigField): List[Note] = {
-      val notes = field.defaults.map(note).distinct
+      val notes = field.defaults.map(note(field)).distinct
       val shown = if (field.defaults.exists(covers(field))) notes.filter(_._2.isDefined) else notes
 
       def redundant(index: Int): Boolean = {
