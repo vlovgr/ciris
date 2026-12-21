@@ -634,8 +634,10 @@ private[ciris] object ConfigFields {
   private def topDefault(node: ConfigNode): Option[Any] =
     node match {
       case ConfigNode.Default(value, _)  => Some(value)
+      case ConfigNode.Constant(value)    => Some(value)
       case ConfigNode.Described(_, node) => topDefault(node)
       case ConfigNode.Secret(node)       => topDefault(node)
+      case ConfigNode.Or(nodes)          => nodes.reverse.find(defaulted).flatMap(topDefault)
       case _                             => None
     }
 
