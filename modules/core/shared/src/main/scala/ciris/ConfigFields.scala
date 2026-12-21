@@ -397,9 +397,16 @@ private[ciris] object ConfigFields {
                   else
                     (if (context.default.isEmpty) alternative.fields else own.fields)
                       .map(!unconditional(_))
-                default.fold(marked)(
-                  fallback(_, marked, eligible, own.fields, context, skipPartial)
-                )
+                val fallbacks =
+                  default.fold(marked)(
+                    fallback(_, marked, eligible, own.fields, context, skipPartial)
+                  )
+                if (!skipPartial || index == last) fallbacks
+                else
+                  fallbacks.zip(eligible).map {
+                    case (field, true)  => optionalAlternative(field)
+                    case (field, false) => field
+                  }
             }
 
           Walked(fields, complete)
@@ -422,7 +429,7 @@ private[ciris] object ConfigFields {
       else List(missingCondition(later.flatMap(keysOf).distinct))
     val (laterKeys, conditions) =
       conjunction(missingCondition(keysOf(others(index))) :: laterConditions) match {
-        case List(all) if missingGroups(all).lengthCompare(1) == 0 =>
+        case List(all) if allMissing(all) =>
           (missingGroups(all).flatten, Nil)
         case conditions => (keys, conditions)
       }
@@ -454,12 +461,11 @@ private[ciris] object ConfigFields {
     val implied = keys.forall(key => unloaded.exists(missingGroups(_).forall(_.contains(key))))
     val missing = if (skipPartial && !implied) List(missingCondition(keys)) else Nil
     val lastKeys = keysOf(last)
+    val unloadedLast = unloadedConditions(last)
+    val others = unloadedLast.filterNot(missingGroups(_) == List(lastKeys))
     val conditions =
-      if (!skipPartial) Nil
-      else
-        conjunction(
-          missing ++ unloadedConditions(last).filterNot(missingGroups(_) == List(lastKeys))
-        )
+      if (!skipPartial || (missing.isEmpty && others.isEmpty)) Nil
+      else conjunction(missing ++ unloadedLast)
     val value = topDefault(node).getOrElse(Absent)
     defaultOf(root(Pending(value, lastKeys, conditions, combined = true)), secret)
       .copy(encoded = false)
@@ -508,6 +514,15 @@ private[ciris] object ConfigFields {
         field
     }
   }
+
+  private def optionalAlternative(field: ConfigFieldImpl): ConfigFieldImpl =
+    field.defaults match {
+      case default :: defaults if !unconditional(field) =>
+        val own = default.copy(combined = false, keys = field.keys, conditions = Nil)
+        field.copy(defaults = own :: defaults)
+      case _ =>
+        field
+    }
 
   private def unconditional(field: ConfigFieldImpl): Boolean = {
     val clauses = missingWhen(field)
@@ -619,15 +634,17 @@ private[ciris] object ConfigFields {
   private def topDefault(node: ConfigNode): Option[Any] =
     node match {
       case ConfigNode.Default(value, _)  => Some(value)
+      case ConfigNode.Constant(value)    => Some(value)
       case ConfigNode.Described(_, node) => topDefault(node)
       case ConfigNode.Secret(node)       => topDefault(node)
+      case ConfigNode.Or(nodes)          => nodes.reverse.find(defaulted).flatMap(topDefault)
       case _                             => None
     }
 
   private def unloadedConditions(node: ConfigNode): List[ConfigCondition] =
     withoutDefault(node) match {
       case ConfigNode.Or(nodes) =>
-        conjunction(nodes.flatMap(unloadedConditions))
+        orConditions(nodes)
       case ConfigNode.Alt(nodes) =>
         conjunction(nodes.flatMap(unloadedConditions))
       case node =>
@@ -642,6 +659,60 @@ private[ciris] object ConfigFields {
           }
     }
 
+  private def orConditions(nodes: List[ConfigNode]): List[ConfigCondition] = {
+    val partial = nodes.dropRight(1).map(partiallyLoaded) :+ false
+    val earlier =
+      nodes.zip(partial).scanLeft(List.empty[ConfigKey]) {
+        case (keys, (node, true)) => (keys ++ keysOf(node)).distinct
+        case (keys, _)            => keys
+      }
+    val qualified =
+      nodes.zip(earlier).flatMap { case (node, keys) =>
+        unloadedConditions(node).map(qualify(_, keys))
+      }
+    val exclusive =
+      if (partial.count(identity) == 1) onlyPartial(nodes, partial.indexOf(true)) else None
+
+    exclusive.getOrElse(conjunction(qualified))
+  }
+
+  private def onlyPartial(nodes: List[ConfigNode], index: Int): Option[List[ConfigCondition]] = {
+    val node = nodes(index)
+    val keys = keysOf(node)
+    val parallel = unloadedConditions(node) == List(anyMissingCondition(keys.map(List(_))))
+    conjunction(nodes.drop(index + 1).flatMap(unloadedConditions)) match {
+      case List(rest) if parallel && allMissing(rest) =>
+        val before = nodes.take(index).flatMap(unloadedConditions)
+        Some(conjunction(before :+ partialCondition(keys, missingGroups(rest).flatten)))
+      case _ =>
+        None
+    }
+  }
+
+  private def partiallyLoaded(node: ConfigNode): Boolean = {
+    val fields = walk(node, Context.initial).fields
+    val keys = keysOf(node)
+    fields.lengthCompare(1) > 0 && fields.forall(_.conditions.isEmpty) &&
+    clauses(unloadedConditions(node)).exists(group => !keys.forall(group.contains))
+  }
+
+  private def qualify(condition: ConfigCondition, keys: List[ConfigKey]): ConfigCondition =
+    condition match {
+      case condition: ConfigConditionImpl if keys.nonEmpty && !condition.qualified =>
+        val groups = condition.missing
+        val separator =
+          if (groups.lengthCompare(1) > 0 && groups.exists(_.lengthCompare(1) > 0)) ", if"
+          else " if"
+        condition.copy(
+          keys = (condition.keys ++ keys).distinct,
+          description = s"${condition.description}$separator ${missing(keys, plain)}",
+          markdown = s"${condition.markdown}$separator ${missing(keys, markdown)}",
+          qualified = true
+        )
+      case condition =>
+        condition
+    }
+
   private def missingWhen(field: ConfigField): List[List[ConfigKey]] =
     clauses(field.conditions).map(group => (group ++ field.keys).distinct)
 
@@ -654,12 +725,25 @@ private[ciris] object ConfigFields {
     }
 
   private def conjunction(conditions: List[ConfigCondition]): List[ConfigCondition] = {
-    val all = (condition: ConfigCondition) => missingGroups(condition).lengthCompare(1) == 0
-    val keys = conditions.filter(all).flatMap(missingGroups).flatten.distinct
-    val (before, after) = conditions.distinct.span(!all(_))
+    val keys = conditions.filter(allMissing).flatMap(missingGroups).flatten.distinct
+    val (before, after) = conditions.distinct.span(!allMissing(_))
     val merged = if (keys.isEmpty) Nil else List(missingCondition(keys))
-    before ++ merged ++ after.filterNot(all)
+    before ++ merged ++ after.filterNot(allMissing)
   }
+
+  private def mergeAdjacent(conditions: List[ConfigCondition]): List[ConfigCondition] =
+    conditions.foldRight(List.empty[ConfigCondition]) {
+      case (condition, next :: rest) if allMissing(condition) && allMissing(next) =>
+        missingCondition((missingGroups(condition) ++ missingGroups(next)).flatten.distinct) :: rest
+      case (condition, rest) =>
+        condition :: rest
+    }
+
+  private def allMissing(condition: ConfigCondition): Boolean =
+    condition match {
+      case condition: ConfigConditionImpl =>
+        condition.missing.lengthCompare(1) == 0 && !condition.qualified
+    }
 
   private def keyConjunction(node: ConfigNode): String =
     if (keyAlternatives(node)) "or" else "and"
@@ -687,7 +771,18 @@ private[ciris] object ConfigFields {
     if (fields.isEmpty) None
     else {
       val keys = fields.flatMap(_.keys).distinct
-      val typeNames = fields.flatMap(_.typeName).distinct
+      val keyTypeNames =
+        fields.flatMap { field =>
+          field.typeName.map(_.split(" or ").toList) match {
+            case Some(name :: Nil) => field.keys.map(_ => Some(name))
+            case Some(names) if names.lengthCompare(field.keys.length) == 0 => names.map(Some(_))
+            case _ => field.keys.map(_ => None)
+          }
+        }
+      val aligned =
+        keyTypeNames.lengthCompare(keys.length) == 0 && keyTypeNames.forall(_.isDefined) &&
+          keyTypeNames.distinct.lengthCompare(1) > 0
+      val typeNames = if (aligned) keyTypeNames.flatten else fields.flatMap(_.typeName).distinct
       val secret = fields.exists(_.secret)
       val defaults = fields.map(_.defaults).filter(_.nonEmpty).lastOption.getOrElse(Nil)
       Some(
@@ -847,7 +942,7 @@ private[ciris] object ConfigFields {
   ): ConfigCondition =
     condition(keys, values, Nil) { format =>
       val described = (if (orMissing) List("missing") else Nil) ++ values.map(format.code)
-      s"${subject(keys, format, conjunction)} is ${described.mkString(" or ")}"
+      s"${subject(keys, format, conjunction)} is ${join(described, "or")}"
     }
 
   private def missingCondition(keys: List[ConfigKey]): ConfigCondition =
@@ -858,13 +953,29 @@ private[ciris] object ConfigFields {
     condition(keys, Nil, groups) { format =>
       val description =
         if (groups.forall(_.lengthCompare(1) == 0)) s"${describe(keys, format, "or")} is missing"
-        else join(groups.map(missing(_, format)), "or")
+        else joinClauses(groups.map(missing(_, format)), "or")
       if (groups.lengthCompare(1) > 0) s"either $description" else description
     }
   }
 
+  private def partialCondition(keys: List[ConfigKey], rest: List[ConfigKey]): ConfigCondition = {
+    val all = (keys ++ rest).distinct
+    condition(all, Nil, keys.map(key => (key :: rest).distinct)) { format =>
+      val described = describe(keys, format, "and")
+      val some =
+        if (keys.lengthCompare(2) == 0) s"exactly one of $described is missing"
+        else s"some but not all of $described are missing"
+      s"either ${joinClauses(List(some, missing(all, format)), "or")}"
+    }
+  }
+
   private def selectedCondition(keys: List[ConfigKey], conjunction: String): ConfigCondition =
-    condition(keys, Nil, Nil)(format => s"selected by ${subject(keys, format, conjunction)}")
+    condition(keys, Nil, Nil) { format =>
+      val value =
+        if (keys.isEmpty) "the value"
+        else s"the value of ${describe(keys, format, conjunction)}"
+      s"$value requires it"
+    }
 
   private def condition(
     keys: List[ConfigKey],
@@ -873,11 +984,23 @@ private[ciris] object ConfigFields {
   )(
     describe: Format => String
   ): ConfigCondition =
-    ConfigConditionImpl(keys, values, describe(plain), describe(markdown), missing)
+    ConfigConditionImpl(
+      keys = keys,
+      values = values,
+      description = describe(plain),
+      markdown = describe(markdown),
+      missing = missing,
+      qualified = false
+    )
 
   private def missing(keys: List[ConfigKey], format: Format): String = {
     val verb = if (keys.lengthCompare(1) == 0) "is" else "are"
     s"${describe(keys, format, "and")} $verb missing"
+  }
+
+  private def set(keys: List[ConfigKey], format: Format): String = {
+    val described = s"${describe(keys, format, "or")} is set"
+    if (keys.lengthCompare(1) > 0) s"either $described" else described
   }
 
   private def subject(keys: List[ConfigKey], format: Format, conjunction: String): String =
@@ -887,10 +1010,18 @@ private[ciris] object ConfigFields {
       case keys     => s"the value of ${describe(keys, format, conjunction)}"
     }
 
-  private def describe(keys: List[ConfigKey], format: Format, conjunction: String): String =
-    join(keyParts(keys, format), conjunction)
+  private def describe(keys: List[ConfigKey], format: Format, conjunction: String): String = {
+    val groups = keyParts(keys, format, plural = conjunction == "and")
+    if (conjunction != "and") join(groups.flatten, conjunction)
+    else if (groups.lengthCompare(2) > 0) joinClauses(groups.map(join(_, "and")), "and")
+    else join(groups.map(join(_, "and")), "and")
+  }
 
-  private def keyParts(keys: List[ConfigKey], format: Format): List[String] = {
+  private def keyParts(
+    keys: List[ConfigKey],
+    format: Format,
+    plural: Boolean
+  ): List[List[String]] = {
     val all = keys.toVector
 
     def kind(index: Int): Option[(String, String)] =
@@ -898,25 +1029,49 @@ private[ciris] object ConfigFields {
         case ConfigKey.Named(prefix, _, suffix) if prefix.nonEmpty => (prefix, suffix)
       }
 
-    all.indices.toList.map { index =>
+    all.indices.toList.foldRight(List.empty[List[String]]) { (index, groups) =>
       def same(other: Int): Boolean = kind(index).isDefined && kind(other) == kind(index)
 
-      all(index) match {
-        case ConfigKey.Named(prefix, name, suffix) =>
-          val before = if (prefix.isEmpty || same(index - 1)) "" else s"${format.text(prefix)} "
-          val after = if (suffix.isEmpty || same(index + 1)) "" else s" ${format.text(suffix)}"
-          val part = before + format.code(name) + after
-          if (before.isEmpty) part else uncapitalize(part)
-        case key =>
-          uncapitalize(format.text(key.description))
+      val part =
+        all(index) match {
+          case ConfigKey.Named(prefix, name, suffix) =>
+            val shown = if (plural && same(index + 1)) pluralize(prefix) else prefix
+            val before = if (prefix.isEmpty || same(index - 1)) "" else s"${format.text(shown)} "
+            val after = if (suffix.isEmpty || same(index + 1)) "" else s" ${format.text(suffix)}"
+            val part = before + format.code(name) + after
+            if (before.isEmpty) part else uncapitalize(part)
+          case key =>
+            uncapitalize(format.text(key.description))
+        }
+
+      groups match {
+        case group :: rest if same(index + 1) => (part :: group) :: rest
+        case groups                           => List(part) :: groups
       }
     }
   }
+
+  private val pluralIes: Pattern =
+    Pattern.compile(".*[^aeiou]y", Pattern.CASE_INSENSITIVE)
+
+  private val pluralEs: Pattern =
+    Pattern.compile(".*(?:s|x|z|ch|sh)", Pattern.CASE_INSENSITIVE)
+
+  private def pluralize(noun: String): String =
+    if (pluralIes.matcher(noun).matches) s"${noun.dropRight(1)}ies"
+    else if (pluralEs.matcher(noun).matches) s"${noun}es"
+    else s"${noun}s"
 
   private def join(parts: List[String], conjunction: String): String =
     parts match {
       case init :+ last if init.nonEmpty => s"${init.mkString(", ")} $conjunction $last"
       case parts                         => parts.mkString
+    }
+
+  private def joinClauses(clauses: List[String], conjunction: String): String =
+    clauses match {
+      case init :+ last if init.nonEmpty => s"${init.mkString(", ")}, $conjunction $last"
+      case clauses                       => clauses.mkString
     }
 
   private final case class Format(text: String => String, code: String => String)
@@ -950,7 +1105,7 @@ private[ciris] object ConfigFields {
   ): List[(List[ConfigCondition], List[A])] = {
     val groups =
       items.foldLeft(List.empty[(List[ConfigCondition], List[A])]) { case (groups, item) =>
-        val key = conditions(item)
+        val key = mergeAdjacent(conditions(item))
         groups.indexWhere(_._1 == key) match {
           case -1    => groups :+ ((key, List(item)))
           case index => groups.updated(index, (key, groups(index)._2 :+ item))
@@ -963,19 +1118,23 @@ private[ciris] object ConfigFields {
 
   def renderMarkdown(fields: List[ConfigField]): String = {
     val (sections, _) =
-      byConditions(fields)(_.conditions).foldLeft((List.empty[String], 1)) {
-        case ((sections, footnote), (conditions, fields)) =>
+      byConditions(fields)(_.conditions).foldLeft((List.empty[String], Map.empty[String, Int])) {
+        case ((sections, numbers), (conditions, fields)) =>
           val heading =
             if (conditions.isEmpty) Nil
-            else List(s"When ${conditions.map(_.markdown).mkString(" and ")}:")
-          val (table, footnotes) = renderTable(fields, footnote)
-          (sections ++ heading ++ (table :: footnotes), footnote + footnotes.length)
+            else List(s"When ${joinClauses(conditions.map(_.markdown), "and")}:")
+          val (table, footnotes, numbered) = renderTable(fields, conditions, numbers)
+          (sections ++ heading ++ (table :: footnotes), numbered)
       }
 
     sections.mkString("\n\n")
   }
 
-  private def renderTable(fields: List[ConfigField], first: Int): (String, List[String]) = {
+  private def renderTable(
+    fields: List[ConfigField],
+    section: List[ConfigCondition],
+    numbers: Map[String, Int]
+  ): (String, List[String], Map[String, Int]) = {
     type Note = ((List[ConfigKey], List[ConfigCondition]), Option[String])
 
     def valued(default: ConfigDefault): Boolean =
@@ -993,14 +1152,16 @@ private[ciris] object ConfigFields {
     def described(default: ConfigDefault): Note =
       (usage(default), Some(if (default.redacted) "a redacted value" else code(default.value.get)))
 
-    val combined =
-      fields.flatMap(_.defaults.filter(default => default.combined && valued(default)))
-
-    def note(default: ConfigDefault): Note =
-      combined
-        .find(other => default.combined && usage(other) == usage(default))
-        .map(described)
-        .getOrElse((usage(default), None))
+    def note(field: ConfigField)(default: ConfigDefault): Note =
+      if (!default.combined) (usage(default), None)
+      else if (valued(default)) described(default)
+      else
+        fields
+          .takeWhile(_ ne field)
+          .flatMap(_.defaults)
+          .filter(other => other.combined && valued(other) && usage(other) == usage(default))
+          .lastOption
+          .fold((usage(default), None): Note)(described)
 
     def implied(field: ConfigField)(condition: ConfigCondition): Boolean =
       holds(condition, missingWhen(field))
@@ -1009,7 +1170,7 @@ private[ciris] object ConfigFields {
       val conditions =
         if (default.conditions.isEmpty) List(missingCondition(default.keys))
         else default.conditions
-      conditions.forall(implied(field)) && note(default)._2.isEmpty
+      conditions.forall(implied(field)) && note(field)(default)._2.isEmpty
     }
 
     def conditionsOf(note: Note): List[ConfigCondition] =
@@ -1022,13 +1183,12 @@ private[ciris] object ConfigFields {
       conditionsOf(second).forall(holds(_, clauses(conditionsOf(first))))
 
     def optionalWhen(field: ConfigField): List[Note] = {
-      val notes = field.defaults.map(note).distinct
+      val notes = field.defaults.map(note(field)).distinct
       val shown = if (field.defaults.exists(covers(field))) notes.filter(_._2.isDefined) else notes
 
       def redundant(index: Int): Boolean = {
         val candidate = shown(index)
         candidate._2.isEmpty &&
-        !field.defaults.exists(default => valued(default) && note(default) == candidate) &&
         shown.indices.exists { other =>
           other != index && implies(candidate, shown(other)) &&
           (other < index || !implies(shown(other), candidate))
@@ -1044,7 +1204,40 @@ private[ciris] object ConfigFields {
           optionalWhen(field)
       }.distinct
 
-    val footnotes = splits.zipWithIndex.map { case (note, index) => (note, first + index) }.toMap
+    def equivalent(first: List[ConfigCondition], second: List[ConfigCondition]): Boolean =
+      first.forall(holds(_, clauses(second))) && second.forall(holds(_, clauses(first)))
+
+    def overridden(split: Note): List[List[ConfigKey]] = {
+      val ((keys, _), _) = split
+      fields.flatMap { field =>
+        optionalWhen(field).filter(_._2.isDefined).dropWhile(_ != split).drop(1).flatMap {
+          case later @ ((laterKeys, _), _) =>
+            val extra = laterKeys.filterNot(keys.contains)
+            val narrowed = conditionsOf(split) :+ missingCondition(extra)
+            if (extra.nonEmpty && equivalent(conditionsOf(later), narrowed)) List(extra) else Nil
+        }
+      }.distinct
+    }
+
+    def text(split: Note): String = {
+      val own = conditionsOf(split)
+      val fallbacks =
+        section.filter(condition =>
+          missingGroups(condition).nonEmpty && !holds(condition, clauses(own))
+        )
+      val exclusions = overridden(split).map(set(_, markdown))
+      val when = joinClauses(conjunction(fallbacks ++ own).map(_.markdown) ++ exclusions, "and")
+      split._2.fold(s"Only when $when.")(value => s"Defaults to $value when $when.")
+    }
+
+    val texts = splits.map(split => (split, text(split)))
+
+    val numbered =
+      texts.foldLeft(numbers) { case (numbers, (_, text)) =>
+        if (numbers.contains(text)) numbers else numbers.updated(text, numbers.size + 1)
+      }
+
+    val footnotes = texts.map { case (split, text) => (split, numbered(text)) }.toMap
 
     val columns =
       List(
@@ -1052,17 +1245,17 @@ private[ciris] object ConfigFields {
         "Description" -> fields.map(field => field.description.fold("")(singleLine)),
         "Type" -> fields.map(field => field.typeName.fold("")(typeCell)),
         "Default" -> fields.map { field =>
-          shown(field)
-            .map { default =>
+          val values =
+            shown(field).map { default =>
               val note: Note = (usage(default), None)
               val footnote = if (split(field, default)) footnotes.get(note) else None
               val value = if (default.redacted) "Redacted" else default.value.fold("")(code)
               value + footnote.fold("")(superscript)
             }
-            .mkString(", ")
+          join(values, "or")
         },
         "Required" -> fields.map { field =>
-          optionalWhen(field).flatMap(footnotes.get).sorted match {
+          optionalWhen(field).flatMap(footnotes.get).distinct.sorted match {
             case _ if !field.optional => "Yes"
             case notes                => s"No${notes.map(superscript).mkString(",")}"
           }
@@ -1087,20 +1280,14 @@ private[ciris] object ConfigFields {
     val table = (header :: separator :: rows).mkString("\n")
 
     val notes =
-      splits.zipWithIndex.map { case (((keys, conditions), value), index) =>
-        val when =
-          if (conditions.isEmpty) missing(keys, markdown)
-          else conditions.map(_.markdown).mkString(" and ")
-        val note = value.fold(s"Only when $when.")(value => s"Defaults to $value when $when.")
-        s"${superscript(first + index)} $note"
-      }
+      texts.map(_._2).distinct.sortBy(numbered).map(text => s"${superscript(numbered(text))} $text")
 
-    (table, notes)
+    (table, notes, numbered)
   }
 
   private def keysCell(keys: List[ConfigKey]): String =
-    keyParts(keys, markdown) match {
-      case first :: rest => (first.capitalize :: rest).mkString(" or ")
+    keyParts(keys, markdown, plural = false).flatten match {
+      case first :: rest => join(first.capitalize :: rest, "or")
       case Nil           => ""
     }
 
@@ -1108,7 +1295,7 @@ private[ciris] object ConfigFields {
     text.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
 
   private def typeCell(typeName: String): String =
-    typeName.split(" or ").map(name => code(simpleName(name))).mkString(" or ")
+    join(typeName.split(" or ").toList.map(name => code(simpleName(name))), "or")
 
   private def code(value: String): String = {
     val text = value.replace("\r", "\\r").replace("\n", "\\n") match {
@@ -1227,7 +1414,7 @@ private[ciris] object ConfigFields {
       byConditions(entries)(_._1.conditions).flatMap { case (conditions, entries) =>
         val heading =
           if (conditions.isEmpty) Nil
-          else comment(s"When ${conditions.map(_.description).mkString(" and ")}:")
+          else comment(s"When ${joinClauses(conditions.map(_.description), "and")}:")
 
         paragraphs(entries) match {
           case first :: rest => (heading ++ first) :: rest
