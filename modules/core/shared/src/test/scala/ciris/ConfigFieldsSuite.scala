@@ -117,8 +117,10 @@ object ConfigFieldsSuite extends FunSuite {
   test("alt.composite.default") {
     val value = env("A").map(a => (a, a)).alt((env("B"), env("C")).parTupled).default(("x", "y"))
 
-    checkMarkdown(
-      value,
+    val inner =
+      env("A").alt((env("B"), env("C")).parMapN(_ + _).default("bc")).map(a => (a, a))
+
+    val expected =
       """|| Key                      | Type     | Required |
          || ------------------------ | -------- | -------- |
          || Environment variable `A` | `String` | No¹      |
@@ -133,6 +135,28 @@ object ConfigFieldsSuite extends FunSuite {
          || Environment variable `C` | `String` | No¹      |
          |
          |¹ Defaults to `(x,y)` when environment variables `A`, `B` and `C` are missing."""
+
+    checkMarkdown(value, expected) and
+      checkMarkdown(inner.default(("x", "y")), expected)
+  }
+
+  test("alt.composite.option") {
+    checkMarkdown(
+      env("A").alt((env("B"), env("C")).parMapN(_ + _).option.map(_.getOrElse(""))).default("x"),
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `A`, `B` and `C` are missing.
+         |
+         |When environment variable `A` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `B` | `String` | No¹      |
+         || Environment variable `C` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `A`, `B` and `C` are missing."""
     )
   }
 
@@ -890,7 +914,13 @@ object ConfigFieldsSuite extends FunSuite {
       """|| Key                      | Type     | Default   | Required |
          || ------------------------ | -------- | --------- | -------- |
          || Environment variable `A` | `String` | `` a`b `` | No       |"""
-    )
+    ) and
+      checkMarkdown(
+        env("A").default("a``b"),
+        """|| Key                      | Type     | Default      | Required |
+           || ------------------------ | -------- | ------------ | -------- |
+           || Environment variable `A` | `String` | ``` a``b ``` | No       |"""
+      )
   }
 
   test("default.empty") {
@@ -908,6 +938,15 @@ object ConfigFieldsSuite extends FunSuite {
       """|| Key                         | Type     | Default   | Required |
          || --------------------------- | -------- | --------- | -------- |
          || Environment variable `A\|B` | `String` | `x\|y\nz` | No       |"""
+    )
+  }
+
+  test("default.spaces") {
+    checkMarkdown(
+      env("A").default(" a "),
+      """|| Key                      | Type     | Default | Required |
+         || ------------------------ | -------- | ------- | -------- |
+         || Environment variable `A` | `String` | `  a  ` | No       |"""
     )
   }
 
@@ -967,6 +1006,27 @@ object ConfigFieldsSuite extends FunSuite {
         ),
         first.fields.toList.map(_.defaults.map(default => (default.value, default.keys)))
       )
+  }
+
+  test("default.grouped.alt") {
+    checkMarkdown(
+      (env("A").alt((env("B"), env("C")).parMapN(_ + _)), env("D")).parMapN(_ + _).default("x"),
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No¹      |
+         || Environment variable `D` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `A`, `B`, `C` and `D` are missing.
+         |
+         |When environment variable `A` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `B` | `String` | No¹      |
+         || Environment variable `C` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `A`, `B`, `C` and `D` are missing."""
+    )
   }
 
   test("default.sequential") {
@@ -2114,6 +2174,18 @@ object ConfigFieldsSuite extends FunSuite {
          || Key                      | Type     | Required |
          || ------------------------ | -------- | -------- |
          || Environment variable `C` | `String` | Yes      |"""
+    )
+  }
+
+  test("or.suspend.default") {
+    checkMarkdown(
+      (env("A"), env("B")).parMapN(_ + _).or(ConfigValue.suspend(env("C"))).default("x"),
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No¹      |
+         || Environment variable `B` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `A` and `B` are missing."""
     )
   }
 

@@ -1103,11 +1103,11 @@ private[ciris] object ConfigFields {
   def renderMarkdown(fields: List[ConfigField]): String = {
     val (sections, _) =
       byConditions(fields)(_.conditions).foldLeft((List.empty[String], Map.empty[String, Int])) {
-        case ((sections, numbers), (conditions, fields)) =>
+        case ((sections, numbers), (conditions, rows)) =>
           val heading =
             if (conditions.isEmpty) Nil
             else List(s"When ${joinClauses(conditions.map(_.markdown), "and")}:")
-          val (table, footnotes, numbered) = renderTable(fields, conditions, numbers)
+          val (table, footnotes, numbered) = renderTable(fields, rows, conditions, numbers)
           (sections ++ heading ++ (table :: footnotes), numbered)
       }
 
@@ -1124,6 +1124,7 @@ private[ciris] object ConfigFields {
   }
 
   private def renderTable(
+    all: List[ConfigField],
     fields: List[ConfigField],
     section: List[ConfigCondition],
     numbers: Map[String, Int]
@@ -1147,21 +1148,29 @@ private[ciris] object ConfigFields {
       val combined =
         if (!default.combined) Nil
         else
-          (fields.takeWhile(_ ne field).flatMap(_.defaults) :+ default)
+          (all.takeWhile(_ ne field).flatMap(_.defaults) :+ default)
             .filter(other => other.combined && only(other) == only(default))
       only(default).copy(value = combined.flatMap(described).lastOption)
     }
 
     def optionalWhen(field: ConfigField): List[Note] = {
-      val notes = field.defaults.map(note(field)).distinct
+      val notes = field.defaults.map(note(field))
       val covered = notes.exists(note => note.value.isEmpty && impliedWhenMissing(field, note.when))
       val candidates = if (covered) notes.filter(_.value.isDefined) else notes
 
-      def redundant(index: Int): Boolean =
-        candidates(index).value.isEmpty && candidates.indices.exists { other =>
-          other != index && implies(candidates(index).when, candidates(other).when) &&
-          (other < index || !implies(candidates(other).when, candidates(index).when))
+      def within(note: Note, other: Note): Boolean =
+        note == other || implies(section ++ note.when, other.when)
+
+      def redundant(index: Int): Boolean = {
+        val note = candidates(index)
+        candidates.indices.exists { other =>
+          val covering = candidates(other)
+          other != index && within(note, covering) && {
+            if (note.value.isDefined) other > index && covering.value.isDefined
+            else other < index || covering.value.isDefined || !within(covering, note)
+          }
         }
+      }
 
       candidates.indices.filterNot(redundant).map(candidates).toList
     }
@@ -1263,7 +1272,11 @@ private[ciris] object ConfigFields {
       case text => text
     }
 
-    if (text.contains("`")) s"`` $text ``" else s"`$text`"
+    val fence = Iterator.iterate("`")(_ + "`").dropWhile(text.contains(_)).next()
+    val padded =
+      text.contains("`") || (text.startsWith(" ") && text.endsWith(" ") && text.exists(_ != ' '))
+
+    if (padded) s"$fence $text $fence" else s"$fence$text$fence"
   }
 
   private val special: String =
