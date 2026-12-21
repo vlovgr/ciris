@@ -397,9 +397,16 @@ private[ciris] object ConfigFields {
                   else
                     (if (context.default.isEmpty) alternative.fields else own.fields)
                       .map(!unconditional(_))
-                default.fold(marked)(
-                  fallback(_, marked, eligible, own.fields, context, skipPartial)
-                )
+                val fallbacks =
+                  default.fold(marked)(
+                    fallback(_, marked, eligible, own.fields, context, skipPartial)
+                  )
+                if (!skipPartial || index == last) fallbacks
+                else
+                  fallbacks.zip(eligible).map {
+                    case (field, true)  => optionalAlternative(field)
+                    case (field, false) => field
+                  }
             }
 
           Walked(fields, complete)
@@ -507,6 +514,15 @@ private[ciris] object ConfigFields {
         field
     }
   }
+
+  private def optionalAlternative(field: ConfigFieldImpl): ConfigFieldImpl =
+    field.defaults match {
+      case default :: defaults if !unconditional(field) =>
+        val own = default.copy(combined = false, keys = field.keys, conditions = Nil)
+        field.copy(defaults = own :: defaults)
+      case _ =>
+        field
+    }
 
   private def unconditional(field: ConfigFieldImpl): Boolean = {
     val clauses = missingWhen(field)
@@ -1139,7 +1155,6 @@ private[ciris] object ConfigFields {
       def redundant(index: Int): Boolean = {
         val candidate = shown(index)
         candidate._2.isEmpty &&
-        !field.defaults.exists(default => valued(default) && note(default) == candidate) &&
         shown.indices.exists { other =>
           other != index && implies(candidate, shown(other)) &&
           (other < index || !implies(shown(other), candidate))

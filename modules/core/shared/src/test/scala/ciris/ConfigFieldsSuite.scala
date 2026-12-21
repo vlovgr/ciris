@@ -270,12 +270,8 @@ object ConfigFieldsSuite extends FunSuite {
         value,
         """|| Key                      | Type     | Required |
            || ------------------------ | -------- | -------- |
-           || Environment variable `A` | `String` | No¹,²    |
-           || Environment variable `B` | `String` | No¹,²    |
-           |
-           |¹ Only when either exactly one of environment variables `A` and `B` is missing, or environment variables `A`, `B` and `C` are missing.
-           |
-           |² Only when environment variables `A` and `B` are missing.
+           || Environment variable `A` | `String` | No       |
+           || Environment variable `B` | `String` | No       |
            |
            |When environment variables `A` and `B` are missing:
            |
@@ -356,41 +352,33 @@ object ConfigFieldsSuite extends FunSuite {
       alternative.alt(env("D")),
       """|| Key                      | Type     | Required |
          || ------------------------ | -------- | -------- |
-         || Environment variable `A` | `String` | No¹,²,³  |
-         || Environment variable `B` | `String` | No¹,²,³  |
+         || Environment variable `A` | `String` | No¹      |
+         || Environment variable `B` | `String` | No¹      |
          |
-         |¹ Only when either exactly one of environment variables `A` and `B` is missing, or environment variables `A`, `B` and `C` are missing.
-         |
-         |² Only when environment variables `A` and `B` are missing.
-         |
-         |³ Defaults to `ab` when environment variables `A`, `B`, `C` and `D` are missing.
+         |¹ Defaults to `ab` when environment variables `A`, `B`, `C` and `D` are missing.
          |
          |When environment variables `A` and `B` are missing:
          |
          || Key                      | Type     | Required |
          || ------------------------ | -------- | -------- |
-         || Environment variable `C` | `String` | No⁴      |
+         || Environment variable `C` | `String` | No²      |
          |
-         |⁴ Defaults to `ab` when environment variables `A`, `B`, `C` and `D` are missing.
+         |² Defaults to `ab` when environment variables `A`, `B`, `C` and `D` are missing.
          |
          |When either exactly one of environment variables `A` and `B` is missing, or environment variables `A`, `B` and `C` are missing:
          |
          || Key                      | Type     | Required |
          || ------------------------ | -------- | -------- |
-         || Environment variable `D` | `String` | No⁵      |
+         || Environment variable `D` | `String` | No³      |
          |
-         |⁵ Only when environment variables `A`, `B`, `C` and `D` are missing."""
+         |³ Only when environment variables `A`, `B`, `C` and `D` are missing."""
     ) and
       checkMarkdown(
         alternative.alt(env("D").default("d")),
         """|| Key                      | Type     | Required |
            || ------------------------ | -------- | -------- |
-           || Environment variable `A` | `String` | No¹,²    |
-           || Environment variable `B` | `String` | No¹,²    |
-           |
-           |¹ Only when either exactly one of environment variables `A` and `B` is missing, or environment variables `A`, `B` and `C` are missing.
-           |
-           |² Only when environment variables `A` and `B` are missing.
+           || Environment variable `A` | `String` | No       |
+           || Environment variable `B` | `String` | No       |
            |
            |When environment variables `A` and `B` are missing:
            |
@@ -454,11 +442,7 @@ object ConfigFieldsSuite extends FunSuite {
       """|| Key                      | Type     | Required |
          || ------------------------ | -------- | -------- |
          || Environment variable `A` | `String` | No       |
-         || Environment variable `B` | `String` | No¹,²    |
-         |
-         |¹ Only when either environment variable `A` or `B` is missing, and environment variable `C` is missing if environment variable `A` is missing.
-         |
-         |² Only when environment variable `A` is missing.
+         || Environment variable `B` | `String` | No       |
          |
          |When environment variable `A` is missing:
          |
@@ -1665,8 +1649,8 @@ object ConfigFieldsSuite extends FunSuite {
         split.or(env("A").map(a => Database(a, a))).default(Database("x", "y")),
         """|| Key                      | Type     | Default | Required |
            || ------------------------ | -------- | ------- | -------- |
-           || Environment variable `B` | `String` | `x`¹    | No¹,²    |
-           || Environment variable `C` | `String` | `y`¹    | No¹,²    |
+           || Environment variable `B` | `String` | `x`¹    | No²      |
+           || Environment variable `C` | `String` | `y`¹    | No²      |
            |
            |¹ Only when environment variables `B`, `C` and `A` are missing.
            |
