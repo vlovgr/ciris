@@ -987,6 +987,11 @@ private[ciris] object ConfigFields {
     s"${describe(keys, format, "and")} $verb missing"
   }
 
+  private def set(keys: List[ConfigKey], format: Format): String = {
+    val described = s"${describe(keys, format, "or")} is set"
+    if (keys.lengthCompare(1) > 0) s"either $described" else described
+  }
+
   private def subject(keys: List[ConfigKey], format: Format, conjunction: String): String =
     keys match {
       case Nil      => "the value"
@@ -1186,13 +1191,29 @@ private[ciris] object ConfigFields {
           optionalWhen(field)
       }.distinct
 
+    def equivalent(first: List[ConfigCondition], second: List[ConfigCondition]): Boolean =
+      first.forall(holds(_, clauses(second))) && second.forall(holds(_, clauses(first)))
+
+    def overridden(split: Note): List[List[ConfigKey]] = {
+      val ((keys, _), _) = split
+      fields.flatMap { field =>
+        optionalWhen(field).filter(_._2.isDefined).dropWhile(_ != split).drop(1).flatMap {
+          case later @ ((laterKeys, _), _) =>
+            val extra = laterKeys.filterNot(keys.contains)
+            val narrowed = conditionsOf(split) :+ missingCondition(extra)
+            if (extra.nonEmpty && equivalent(conditionsOf(later), narrowed)) List(extra) else Nil
+        }
+      }.distinct
+    }
+
     def text(split: Note): String = {
       val own = conditionsOf(split)
       val fallbacks =
         section.filter(condition =>
           missingGroups(condition).nonEmpty && !holds(condition, clauses(own))
         )
-      val when = joinClauses(conjunction(fallbacks ++ own).map(_.markdown), "and")
+      val exclusions = overridden(split).map(set(_, markdown))
+      val when = joinClauses(conjunction(fallbacks ++ own).map(_.markdown) ++ exclusions, "and")
       split._2.fold(s"Only when $when.")(value => s"Defaults to $value when $when.")
     }
 

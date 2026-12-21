@@ -1065,6 +1065,13 @@ object ConfigFieldsSuite extends FunSuite {
         .parImapN((_, _))(identity)
         .default((("x", Option.empty[String]), "z"))
 
+    val grouped =
+      (
+        (env("A"), env("C")).parTupled.alt(default(("a", "c"))),
+        (env("B"), env("D")).parImapN((_, _))(identity)
+      ).parImapN((_, _))(identity)
+        .default((("x", "y"), ("z", "w")))
+
     def values[A](value: ConfigValue[Effect, A]): List[List[String]] =
       value.fields.toList.map(_.defaults.flatMap(_.value))
 
@@ -1085,7 +1092,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `C` | `String` |         | No¹,²    |
            || Environment variable `B` | `String` | `y2`³   | No³      |
            |
-           |¹ Defaults to `x` when environment variables `A` and `C` are missing.
+           |¹ Defaults to `x` when environment variables `A` and `C` are missing, and environment variable `B` is set.
            |
            |² Defaults to `y1` when environment variables `A`, `C` and `B` are missing.
            |
@@ -1105,7 +1112,7 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `C` | `String` |         | No¹,²    |
            || Environment variable `B` | `String` | `z`³    | No³      |
            |
-           |¹ Defaults to `(a,c)` when either environment variable `A` or `C` is missing.
+           |¹ Defaults to `(a,c)` when either environment variable `A` or `C` is missing, and environment variable `B` is set.
            |
            |² Defaults to `(x,y)` when either environment variable `A` or `C` is missing, and environment variable `B` is missing.
            |
@@ -1119,11 +1126,26 @@ object ConfigFieldsSuite extends FunSuite {
            || Environment variable `B` | `String` |         | No¹,²    |
            || Environment variable `C` | `String` | `z`³    | No³      |
            |
-           |¹ Defaults to `(a,Some(b))` when environment variable `A` is missing.
+           |¹ Defaults to `(a,Some(b))` when environment variable `A` is missing, and environment variable `C` is set.
            |
            |² Defaults to `(x,None)` when environment variables `A` and `C` are missing.
            |
            |³ Only when environment variables `A` and `C` are missing."""
+      ) and
+      checkMarkdown(
+        grouped,
+        """|| Key                      | Type     | Default | Required |
+           || ------------------------ | -------- | ------- | -------- |
+           || Environment variable `A` | `String` |         | No¹,²    |
+           || Environment variable `C` | `String` |         | No¹,²    |
+           || Environment variable `B` | `String` | `z`³    | No³      |
+           || Environment variable `D` | `String` | `w`³    | No³      |
+           |
+           |¹ Defaults to `(a,c)` when either environment variable `A` or `C` is missing, and either environment variable `B` or `D` is set.
+           |
+           |² Defaults to `(x,y)` when either environment variable `A` or `C` is missing, and environment variables `B` and `D` are missing.
+           |
+           |³ Only when either environment variable `A` or `C` is missing, and environment variables `B` and `D` are missing."""
       ) and
       expect.eql(List(List("(a,c)", "(x,y)"), Nil, List("z")), values(alternative)) and
       expect.eql(List(List("(x,y)"), Nil), values(replaced))
