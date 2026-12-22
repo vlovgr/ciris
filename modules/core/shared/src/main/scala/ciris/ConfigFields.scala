@@ -220,6 +220,9 @@ private[ciris] object ConfigFields {
         encoded = false
       )
 
+  private def valued(default: ConfigDefault): Boolean =
+    default.value.isDefined || default.redacted
+
   private def withDefault(
     defaults: List[ConfigDefaultImpl],
     default: ConfigDefaultImpl
@@ -286,8 +289,14 @@ private[ciris] object ConfigFields {
         else if (keys.subsetOf(ownKeys)) {
           val (split, after) = covering(fields, ownKeys)
           split.map(_ => Some(first)) ++ counterparts(rest, after)
-        } else if (ownKeys.subsetOf(keys)) Some(first) :: counterparts(covering(own, keys)._2, next)
-        else if (rest.exists(own => related(own.keys.toSet, keys))) counterparts(rest, fields)
+        } else if (ownKeys.subsetOf(keys)) {
+          val (merged, after) = covering(own, keys)
+          val defaults =
+            merged.find(_.defaults.exists(valued)).getOrElse(first).defaults.map { default =>
+              hidden(default, field.secret).copy(keys = (field.keys ++ default.keys).distinct)
+            }
+          Some(field.copy(defaults = defaults)) :: counterparts(after, next)
+        } else if (rest.exists(own => related(own.keys.toSet, keys))) counterparts(rest, fields)
         else None :: counterparts(own, next)
       case _ =>
         fields.map(_ => None)
@@ -579,11 +588,17 @@ private[ciris] object ConfigFields {
 
   private def isConstant(node: ConfigNode): Boolean =
     node match {
-      case ConfigNode.Constant(_)        => true
-      case ConfigNode.Described(_, node) => isConstant(node)
-      case ConfigNode.Mapped(node)       => isConstant(node)
-      case ConfigNode.Secret(node)       => isConstant(node)
-      case _                             => false
+      case ConfigNode.Constant(_)            => true
+      case ConfigNode.As(_, node)            => isConstant(node)
+      case ConfigNode.Default(_, node)       => isConstant(node)
+      case ConfigNode.Optional(node)         => isConstant(node)
+      case ConfigNode.Secret(node)           => isConstant(node)
+      case ConfigNode.Described(_, node)     => isConstant(node)
+      case ConfigNode.Mapped(node)           => isConstant(node)
+      case ConfigNode.IMap(_, node)          => isConstant(node)
+      case ConfigNode.Tupled(left, right, _) => isConstant(left) && isConstant(right)
+      case ConfigNode.Product(nodes, _)      => nodes.forall(isConstant)
+      case _                                 => false
     }
 
   private def overrides(node: ConfigNode, own: Walked): Boolean =
@@ -1092,10 +1107,7 @@ private[ciris] object ConfigFields {
     Pattern.compile(".*(?:s|x|z|ch|sh)", Pattern.CASE_INSENSITIVE)
 
   private val pluralPhrase: Pattern =
-    Pattern.compile(
-      "(.+?) ((?:at|by|for|from|in|of|on|to|with)\\b.*)",
-      Pattern.CASE_INSENSITIVE
-    )
+    Pattern.compile("(.+) (at|by|for|from|in|of|on|to|with)", Pattern.CASE_INSENSITIVE)
 
   private def pluralize(noun: String): String = {
     val phrase = pluralPhrase.matcher(noun)
@@ -1185,9 +1197,6 @@ private[ciris] object ConfigFields {
     section: List[ConfigCondition],
     numbers: Map[String, Int]
   ): (String, List[String], Map[String, Int]) = {
-    def valued(default: ConfigDefault): Boolean =
-      default.value.isDefined || default.redacted
-
     def shown(field: ConfigField): List[ConfigDefault] =
       field.defaults.filter(default => valued(default) && !default.combined)
 
