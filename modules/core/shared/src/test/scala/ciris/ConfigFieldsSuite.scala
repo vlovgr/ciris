@@ -908,6 +908,57 @@ object ConfigFieldsSuite extends FunSuite {
     single and combined and outer and split and mapped and chain
   }
 
+  test("default.alt.redacted") {
+    val default = ConfigValue.default("x").redacted
+    val first = (env("A"), env("B")).parMapN(_ + _)
+    val second = (env("C"), env("D")).parMapN(_ + _)
+
+    val single =
+      checkMarkdown(
+        env("A").or(default),
+        """|| Key                      | Type     | Default  | Required |
+           || ------------------------ | -------- | -------- | -------- |
+           || Environment variable `A` | `String` | Redacted | No       |"""
+      )
+
+    val combined =
+      checkMarkdown(
+        default.alt(first),
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No¹      |
+           || Environment variable `B` | `String` | No¹      |
+           |
+           |¹ Defaults to a redacted value when either environment variable `A` or `B` is missing."""
+      )
+
+    val earlier =
+      checkMarkdown(
+        first.or(default).alt(second),
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No¹      |
+           || Environment variable `B` | `String` | No¹      |
+           |
+           |¹ Defaults to a redacted value when environment variables `A` and `B` are missing, and either environment variable `C` or `D` is missing.
+           |
+           |When either environment variable `A` or `B` is missing:
+           |
+           || Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `C` | `String` | No¹      |
+           || Environment variable `D` | `String` | No¹      |
+           |
+           |¹ Defaults to a redacted value when environment variables `A` and `B` are missing, and either environment variable `C` or `D` is missing."""
+      )
+
+    val values =
+      List(env("A").or(default), default.alt(first), first.or(default).alt(second))
+        .flatMap(_.fields.toList.flatMap(_.defaults.flatMap(_.value)))
+
+    single and combined and earlier and expect.eql(Nil, values)
+  }
+
   test("default.backtick") {
     checkMarkdown(
       env("A").default("a`b"),
@@ -1229,6 +1280,67 @@ object ConfigFieldsSuite extends FunSuite {
       expect.eql(List(List("(x,y)"), Nil), values(replaced))
   }
 
+  test("default.split.merged") {
+    val merged =
+      (env("C").or(env("A").option.map(_.getOrElse("a"))), env("D"))
+        .parImapN((_, _))(identity)
+        .default(("x", "y"))
+
+    val later =
+      (env("C").map(identity).or(env("A").default("a").map(identity)), env("D"))
+        .parImapN((_, _))(identity)
+        .default(("x", "y"))
+
+    val alternative =
+      env("E").default("e").map(identity).or((prop("a"), default("x")).parMapN(_ + _))
+
+    val nested =
+      ((alternative, env("B")).parImapN((_, _))(identity), env("D"))
+        .parImapN((_, _))(identity)
+        .default((("m", "b"), "d"))
+
+    checkMarkdown(
+      merged,
+      """|| Key                      | Type     | Default | Required |
+         || ------------------------ | -------- | ------- | -------- |
+         || Environment variable `C` | `String` |         | No¹      |
+         || Environment variable `D` | `String` | `y`²    | No²      |
+         |
+         |¹ Defaults to `x` when environment variables `C`, `A` and `D` are missing.
+         |
+         |² Only when environment variables `C`, `A` and `D` are missing.
+         |
+         |When environment variable `C` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `C`, `A` and `D` are missing."""
+    ) and
+      checkMarkdown(
+        later,
+        """|| Key                             | Type     | Default     | Required |
+           || ------------------------------- | -------- | ----------- | -------- |
+           || Environment variable `C` or `A` | `String` | `a` or `x`¹ | No       |
+           || Environment variable `D`        | `String` | `y`¹        | No¹      |
+           |
+           |¹ Only when environment variables `C`, `A` and `D` are missing."""
+      ) and
+      checkMarkdown(
+        nested,
+        """|| Key                                             | Type     | Default | Required |
+           || ----------------------------------------------- | -------- | ------- | -------- |
+           || Environment variable `E` or system property `a` | `String` | `m`¹    | No²      |
+           || Environment variable `B`                        | `String` | `b`¹    | No¹      |
+           || Environment variable `D`                        | `String` | `d`¹    | No¹      |
+           |
+           |¹ Only when environment variable `E`, system property `a`, and environment variables `B` and `D` are missing.
+           |
+           |² Defaults to `e` when environment variable `E` and system property `a` are missing."""
+      )
+  }
+
   test("default.base64") {
     checkMarkdown(
       env("A").base64.default("hello"),
@@ -1513,6 +1625,12 @@ object ConfigFieldsSuite extends FunSuite {
     def address(name: String): ConfigValue[Effect, String] =
       ConfigValue.missing(ConfigKey.named("address", name))
 
+    def fileAt(name: String): ConfigValue[Effect, String] =
+      ConfigValue.missing(ConfigKey.named("file at", name, "with charset UTF-8"))
+
+    def hoconAt(name: String): ConfigValue[Effect, String] =
+      ConfigValue.missing(ConfigKey.named("hocon at path", name))
+
     def conditions[A](value: ConfigValue[Effect, A]): List[String] =
       value.fields.toList.flatMap(_.conditions.map(_.description))
 
@@ -1525,6 +1643,14 @@ object ConfigFieldsSuite extends FunSuite {
       expect.eql(
         List("addresses a and b are missing"),
         conditions((address("a"), address("b")).parTupled.or(fallback))
+      ) and
+      expect.eql(
+        List("files at a and b with charset UTF-8 are missing"),
+        conditions((fileAt("a"), fileAt("b")).parTupled.or(fallback))
+      ) and
+      expect.eql(
+        List("hocon at paths a and b are missing"),
+        conditions((hoconAt("a"), hoconAt("b")).parTupled.or(fallback))
       ) and
       expect.eql(
         List("environment variable A and system properties b and c are missing"),
@@ -1832,6 +1958,37 @@ object ConfigFieldsSuite extends FunSuite {
       expect.eql(
         "# A=\n\n# When environment variable A is missing:\nB=b",
         value.fields.renderEnvFile
+      ) and
+      checkMarkdown(
+        env("A").or(ConfigValue.default("b").map(b => s"$b/c")),
+        """|| Key                      | Type     | Required |
+           || ------------------------ | -------- | -------- |
+           || Environment variable `A` | `String` | No       |"""
+      )
+  }
+
+  test("or.default.wrapped") {
+    val expected =
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No       |"""
+
+    checkMarkdown(env("A").or(ConfigValue.default("b").as[String]), expected) and
+      checkMarkdown(env("A").or(ConfigValue.default("b").imap(identity)(identity)), expected) and
+      checkMarkdown(
+        env("A").or(ConfigValue.default("b").option.map(_.getOrElse("c"))),
+        expected
+      ) and
+      checkMarkdown(
+        env("A").or((ConfigValue.default("b"), ConfigValue.default("c")).parMapN(_ + _)),
+        expected
+      ) and
+      checkMarkdown(env("A").or(ConfigValue.default("b") <* ConfigValue.default("c")), expected) and
+      checkMarkdown(
+        env("A").or(ConfigValue.default("b").default("c")),
+        """|| Key                      | Type     | Default | Required |
+           || ------------------------ | -------- | ------- | -------- |
+           || Environment variable `A` | `String` | `c`     | No       |"""
       )
   }
 
@@ -2157,6 +2314,33 @@ object ConfigFieldsSuite extends FunSuite {
            |
            |¹ Only when environment variables `A`, `B` and `C` are missing."""
       )
+  }
+
+  test("or.defaults.outer.merged") {
+    checkMarkdown(
+      env("C").alt(env("A").map(identity)).or(env("B")).default("x"),
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `C` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `C`, `A` and `B` are missing.
+         |
+         |When environment variable `C` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `C`, `A` and `B` are missing.
+         |
+         |When environment variables `C` and `A` are missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `B` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `C`, `A` and `B` are missing."""
+    )
   }
 
   test("or.sequential") {

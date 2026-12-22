@@ -80,6 +80,8 @@ private[ciris] object ConfigFields {
 
   private case object Absent
 
+  private case object Redacted
+
   private final case class Context(
     description: Option[String],
     typeName: Option[String],
@@ -202,7 +204,7 @@ private[ciris] object ConfigFields {
   private def defaultOf(pending: Pending, secret: Boolean): ConfigDefaultImpl =
     ConfigDefaultImpl(
       value = if (secret) None else text(pending.value),
-      redacted = secret && pending.value != Absent,
+      redacted = pending.value == Redacted || secret && pending.value != Absent,
       encoded = !secret && encoded(pending.value),
       combined = pending.combined,
       keys = pending.keys,
@@ -217,6 +219,9 @@ private[ciris] object ConfigFields {
         redacted = default.redacted || default.value.isDefined,
         encoded = false
       )
+
+  private def valued(default: ConfigDefault): Boolean =
+    default.value.isDefined || default.redacted
 
   private def withDefault(
     defaults: List[ConfigDefaultImpl],
@@ -260,24 +265,68 @@ private[ciris] object ConfigFields {
     })
 
   private def part(node: ConfigNode, context: Context, pending: Pending): Walked = {
-    val own = walk(node, context.copy(default = None))
+    val own = walk(node, context.copy(default = None)).fields
     val walked = walk(node, context.copy(default = Some(pending)))
     val default = defaultOf(pending, context.secret)
     val fields =
-      own.fields.zip(walked.fields).map { case (own, field) =>
-        val kept = own.defaults.filterNot(shadows(default, _))
-        field.copy(defaults = kept ++ field.defaults.filterNot(own.defaults.contains))
+      walked.fields.zip(counterparts(own, walked.fields)).map { case (field, counterpart) =>
+        val defaults = counterpart.toList.flatMap(_.defaults)
+        val kept = defaults.filterNot(shadows(default, _))
+        field.copy(defaults = kept ++ field.defaults.filterNot(defaults.contains))
       }
     walked.copy(fields = fields)
   }
+
+  private def counterparts(
+    own: List[ConfigFieldImpl],
+    fields: List[ConfigFieldImpl]
+  ): List[Option[ConfigFieldImpl]] =
+    (own, fields) match {
+      case (first :: rest, field :: next) =>
+        val ownKeys = first.keys.toSet
+        val keys = field.keys.toSet
+        if (keys == ownKeys) Some(first) :: counterparts(rest, next)
+        else if (keys.subsetOf(ownKeys)) {
+          val (split, after) = covering(fields, ownKeys)
+          split.map(_ => Some(first)) ++ counterparts(rest, after)
+        } else if (ownKeys.subsetOf(keys)) {
+          val (merged, after) = covering(own, keys)
+          val defaults =
+            merged.find(_.defaults.exists(valued)).getOrElse(first).defaults.map { default =>
+              hidden(default, field.secret).copy(keys = (field.keys ++ default.keys).distinct)
+            }
+          Some(field.copy(defaults = defaults)) :: counterparts(after, next)
+        } else if (rest.exists(own => related(own.keys.toSet, keys))) counterparts(rest, fields)
+        else None :: counterparts(own, next)
+      case _ =>
+        fields.map(_ => None)
+    }
+
+  private def covering(
+    fields: List[ConfigFieldImpl],
+    keys: Set[ConfigKey]
+  ): (List[ConfigFieldImpl], List[ConfigFieldImpl]) = {
+    val covered = fields.scanLeft(Set.empty[ConfigKey])(_ ++ _.keys)
+    val count =
+      fields
+        .zip(covered)
+        .takeWhile { case (field, before) =>
+          before != keys && field.keys.forall(keys)
+        }
+        .length
+    fields.splitAt(count)
+  }
+
+  private def related(first: Set[ConfigKey], second: Set[ConfigKey]): Boolean =
+    first.subsetOf(second) || second.subsetOf(first)
 
   private def mapDefault(context: Context)(f: Any => Any): Option[Pending] =
     if (context.secret) context.default
     else
       context.default.map { pending =>
         pending.value match {
-          case Rendered(_) | Absent => pending
-          case value                => pending.copy(value = f(value))
+          case Rendered(_) | Absent | Redacted => pending
+          case value                           => pending.copy(value = f(value))
         }
       }
 
@@ -315,7 +364,7 @@ private[ciris] object ConfigFields {
   ): Walked = {
     val others = withoutConstants(nodes)
     val constant =
-      nodes.collect { case ConfigNode.Constant(value) => value }.lastOption.filterNot { _ =>
+      nodes.reverse.find(isConstant).map(topDefault(_).getOrElse(Absent)).filterNot { _ =>
         nodes.drop(nodes.lastIndexWhere(isConstant) + 1).exists { node =>
           overrides(node, walk(node, context.copy(default = None)))
         }
@@ -382,6 +431,10 @@ private[ciris] object ConfigFields {
 
     conditions.zip(walked.zip(own)).zipWithIndex.flatMap {
       case ((when, (alternative, own)), index) =>
+        val ownFields =
+          alternative.fields.zip(counterparts(own.fields, alternative.fields)).map {
+            case (field, counterpart) => counterpart.getOrElse(field)
+          }
         val next = withConditions(alternative.fields, context, when)
         val combined = context.default.isEmpty && next.lengthCompare(1) > 0
         val marked = if (combined) next.map(_.copy(combinedAlternative = true)) else next
@@ -393,12 +446,12 @@ private[ciris] object ConfigFields {
               earlierDefault(others(earlier), others(index), secret, skipPartial, root)
             }
         val eligible =
-          if (index == last) own.fields.map(!_.optional)
+          if (index == last) ownFields.map(!_.optional)
           else
-            (if (context.default.isEmpty) alternative.fields else own.fields)
+            (if (context.default.isEmpty) alternative.fields else ownFields)
               .map(!unconditional(_))
         val fallbacks =
-          default.fold(marked)(fallback(_, marked, eligible, own.fields, context, skipPartial))
+          default.fold(marked)(fallback(_, marked, eligible, ownFields, context, skipPartial))
         if (!skipPartial || index == last) fallbacks
         else
           fallbacks.zip(eligible).map {
@@ -535,8 +588,17 @@ private[ciris] object ConfigFields {
 
   private def isConstant(node: ConfigNode): Boolean =
     node match {
-      case ConfigNode.Constant(_) => true
-      case _                      => false
+      case ConfigNode.Constant(_)            => true
+      case ConfigNode.As(_, node)            => isConstant(node)
+      case ConfigNode.Default(_, node)       => isConstant(node)
+      case ConfigNode.Optional(node)         => isConstant(node)
+      case ConfigNode.Secret(node)           => isConstant(node)
+      case ConfigNode.Described(_, node)     => isConstant(node)
+      case ConfigNode.Mapped(node)           => isConstant(node)
+      case ConfigNode.IMap(_, node)          => isConstant(node)
+      case ConfigNode.Tupled(left, right, _) => isConstant(left) && isConstant(right)
+      case ConfigNode.Product(nodes, _)      => nodes.forall(isConstant)
+      case _                                 => false
     }
 
   private def overrides(node: ConfigNode, own: Walked): Boolean =
@@ -610,7 +672,7 @@ private[ciris] object ConfigFields {
       case ConfigNode.Default(value, _)  => Some(value)
       case ConfigNode.Constant(value)    => Some(value)
       case ConfigNode.Described(_, node) => topDefault(node)
-      case ConfigNode.Secret(node)       => topDefault(node)
+      case ConfigNode.Secret(node)       => topDefault(node).map(_ => Redacted)
       case ConfigNode.Or(nodes)          => nodes.reverse.find(defaulted).flatMap(topDefault)
       case _                             => None
     }
@@ -1044,10 +1106,16 @@ private[ciris] object ConfigFields {
   private val pluralEs: Pattern =
     Pattern.compile(".*(?:s|x|z|ch|sh)", Pattern.CASE_INSENSITIVE)
 
-  private def pluralize(noun: String): String =
-    if (pluralIes.matcher(noun).matches) s"${noun.dropRight(1)}ies"
+  private val pluralPhrase: Pattern =
+    Pattern.compile("(.+) (at|by|for|from|in|of|on|to|with)", Pattern.CASE_INSENSITIVE)
+
+  private def pluralize(noun: String): String = {
+    val phrase = pluralPhrase.matcher(noun)
+    if (phrase.matches) s"${pluralize(phrase.group(1))} ${phrase.group(2)}"
+    else if (pluralIes.matcher(noun).matches) s"${noun.dropRight(1)}ies"
     else if (pluralEs.matcher(noun).matches) s"${noun}es"
     else s"${noun}s"
+  }
 
   private def join(parts: List[String], conjunction: String): String =
     parts match {
@@ -1077,14 +1145,14 @@ private[ciris] object ConfigFields {
 
   private def text(value: Any): Option[String] =
     value match {
-      case Absent => None
-      case value  => Some(render(value))
+      case Absent | Redacted => None
+      case value             => Some(render(value))
     }
 
   private def encoded(value: Any): Boolean =
     value match {
-      case Rendered(_) | Absent => false
-      case _                    => true
+      case Rendered(_) | Absent | Redacted => false
+      case _                               => true
     }
 
   private def byConditions[A](items: List[A])(
@@ -1129,9 +1197,6 @@ private[ciris] object ConfigFields {
     section: List[ConfigCondition],
     numbers: Map[String, Int]
   ): (String, List[String], Map[String, Int]) = {
-    def valued(default: ConfigDefault): Boolean =
-      default.value.isDefined || default.redacted
-
     def shown(field: ConfigField): List[ConfigDefault] =
       field.defaults.filter(default => valued(default) && !default.combined)
 
