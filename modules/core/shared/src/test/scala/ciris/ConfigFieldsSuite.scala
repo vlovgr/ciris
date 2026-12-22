@@ -1280,6 +1280,53 @@ object ConfigFieldsSuite extends FunSuite {
       expect.eql(List(List("(x,y)"), Nil), values(replaced))
   }
 
+  test("default.split.merged") {
+    val merged =
+      (env("C").or(env("A").option.map(_.getOrElse("a"))), env("D"))
+        .parImapN((_, _))(identity)
+        .default(("x", "y"))
+
+    val alternative =
+      env("E").default("e").map(identity).or((prop("a"), default("x")).parMapN(_ + _))
+
+    val nested =
+      ((alternative, env("B")).parImapN((_, _))(identity), env("D"))
+        .parImapN((_, _))(identity)
+        .default((("m", "b"), "d"))
+
+    checkMarkdown(
+      merged,
+      """|| Key                      | Type     | Default | Required |
+         || ------------------------ | -------- | ------- | -------- |
+         || Environment variable `C` | `String` |         | No¹      |
+         || Environment variable `D` | `String` | `y`²    | No²      |
+         |
+         |¹ Defaults to `x` when environment variables `C`, `A` and `D` are missing.
+         |
+         |² Only when environment variables `C`, `A` and `D` are missing.
+         |
+         |When environment variable `C` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `C`, `A` and `D` are missing."""
+    ) and
+      checkMarkdown(
+        nested,
+        """|| Key                                             | Type     | Default | Required |
+           || ----------------------------------------------- | -------- | ------- | -------- |
+           || Environment variable `E` or system property `a` | `String` | `m`¹    | No²      |
+           || Environment variable `B`                        | `String` | `b`¹    | No¹      |
+           || Environment variable `D`                        | `String` | `d`¹    | No¹      |
+           |
+           |¹ Only when environment variable `E`, system property `a`, and environment variables `B` and `D` are missing.
+           |
+           |² Defaults to `e` when environment variable `E` and system property `a` are missing."""
+      )
+  }
+
   test("default.base64") {
     checkMarkdown(
       env("A").base64.default("hello"),
@@ -2221,6 +2268,33 @@ object ConfigFieldsSuite extends FunSuite {
            |
            |¹ Only when environment variables `A`, `B` and `C` are missing."""
       )
+  }
+
+  test("or.defaults.outer.merged") {
+    checkMarkdown(
+      env("C").alt(env("A").map(identity)).or(env("B")).default("x"),
+      """|| Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `C` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `C`, `A` and `B` are missing.
+         |
+         |When environment variable `C` is missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `A` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `C`, `A` and `B` are missing.
+         |
+         |When environment variables `C` and `A` are missing:
+         |
+         || Key                      | Type     | Required |
+         || ------------------------ | -------- | -------- |
+         || Environment variable `B` | `String` | No¹      |
+         |
+         |¹ Defaults to `x` when environment variables `C`, `A` and `B` are missing."""
+    )
   }
 
   test("or.sequential") {

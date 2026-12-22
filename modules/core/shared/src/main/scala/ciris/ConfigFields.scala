@@ -262,16 +262,54 @@ private[ciris] object ConfigFields {
     })
 
   private def part(node: ConfigNode, context: Context, pending: Pending): Walked = {
-    val own = walk(node, context.copy(default = None))
+    val own = walk(node, context.copy(default = None)).fields
     val walked = walk(node, context.copy(default = Some(pending)))
     val default = defaultOf(pending, context.secret)
     val fields =
-      own.fields.zip(walked.fields).map { case (own, field) =>
-        val kept = own.defaults.filterNot(shadows(default, _))
-        field.copy(defaults = kept ++ field.defaults.filterNot(own.defaults.contains))
+      walked.fields.zip(counterparts(own, walked.fields)).map { case (field, counterpart) =>
+        val defaults = counterpart.toList.flatMap(_.defaults)
+        val kept = defaults.filterNot(shadows(default, _))
+        field.copy(defaults = kept ++ field.defaults.filterNot(defaults.contains))
       }
     walked.copy(fields = fields)
   }
+
+  private def counterparts(
+    own: List[ConfigFieldImpl],
+    fields: List[ConfigFieldImpl]
+  ): List[Option[ConfigFieldImpl]] =
+    (own, fields) match {
+      case (first :: rest, field :: next) =>
+        val ownKeys = first.keys.toSet
+        val keys = field.keys.toSet
+        if (keys == ownKeys) Some(first) :: counterparts(rest, next)
+        else if (keys.subsetOf(ownKeys)) {
+          val (split, after) = covering(fields, ownKeys)
+          split.map(_ => Some(first)) ++ counterparts(rest, after)
+        } else if (ownKeys.subsetOf(keys)) Some(first) :: counterparts(covering(own, keys)._2, next)
+        else if (rest.exists(own => related(own.keys.toSet, keys))) counterparts(rest, fields)
+        else None :: counterparts(own, next)
+      case _ =>
+        fields.map(_ => None)
+    }
+
+  private def covering(
+    fields: List[ConfigFieldImpl],
+    keys: Set[ConfigKey]
+  ): (List[ConfigFieldImpl], List[ConfigFieldImpl]) = {
+    val covered = fields.scanLeft(Set.empty[ConfigKey])(_ ++ _.keys)
+    val count =
+      fields
+        .zip(covered)
+        .takeWhile { case (field, before) =>
+          before != keys && field.keys.forall(keys)
+        }
+        .length
+    fields.splitAt(count)
+  }
+
+  private def related(first: Set[ConfigKey], second: Set[ConfigKey]): Boolean =
+    first.subsetOf(second) || second.subsetOf(first)
 
   private def mapDefault(context: Context)(f: Any => Any): Option[Pending] =
     if (context.secret) context.default
@@ -384,6 +422,10 @@ private[ciris] object ConfigFields {
 
     conditions.zip(walked.zip(own)).zipWithIndex.flatMap {
       case ((when, (alternative, own)), index) =>
+        val ownFields =
+          alternative.fields.zip(counterparts(own.fields, alternative.fields)).map {
+            case (field, counterpart) => counterpart.getOrElse(field)
+          }
         val next = withConditions(alternative.fields, context, when)
         val combined = context.default.isEmpty && next.lengthCompare(1) > 0
         val marked = if (combined) next.map(_.copy(combinedAlternative = true)) else next
@@ -395,12 +437,12 @@ private[ciris] object ConfigFields {
               earlierDefault(others(earlier), others(index), secret, skipPartial, root)
             }
         val eligible =
-          if (index == last) own.fields.map(!_.optional)
+          if (index == last) ownFields.map(!_.optional)
           else
-            (if (context.default.isEmpty) alternative.fields else own.fields)
+            (if (context.default.isEmpty) alternative.fields else ownFields)
               .map(!unconditional(_))
         val fallbacks =
-          default.fold(marked)(fallback(_, marked, eligible, own.fields, context, skipPartial))
+          default.fold(marked)(fallback(_, marked, eligible, ownFields, context, skipPartial))
         if (!skipPartial || index == last) fallbacks
         else
           fallbacks.zip(eligible).map {
