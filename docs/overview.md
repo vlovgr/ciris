@@ -36,12 +36,14 @@ scalacOptions += "-Ypartial-unification"
 
 Following is an incomplete list of third-party integrations.
 
-- [`ciris-aiven-kafka`](https://github.com/ovotech/ciris-aiven-kafka)
-- [`ciris-aws-secretsmanager`](https://github.com/ovotech/ciris-aws-secretsmanager)
-- [`ciris-aws-ssm`](https://github.com/ovotech/ciris-aws-ssm)
-- [`ciris-credstash`](https://github.com/ovotech/ciris-credstash)
+- [`aws-regions-ciris`](https://vlovgr.github.io/aws-regions/integrations/ciris.html)
+- [`ciris-aws-secretsmanager`](https://github.com/keirlawson/ciris-aws-secretsmanager)
 - [`ciris-hocon`](https://github.com/2m/ciris-hocon)
-- [`ciris-kubernetes`](https://github.com/ovotech/ciris-kubernetes)
+- [`iron-ciris`](https://iltotore.github.io/iron/docs/modules/ciris.html)
+- [`kinesis4cats-kcl-ciris`](https://etspaceman.github.io/kinesis4cats/kcl/ciris.html)
+- [`kinesis4cats-kpl-ciris`](https://etspaceman.github.io/kinesis4cats/kpl/ciris.html)
+- [`neotype-ciris`](https://github.com/kitlangton/neotype)
+- [`secret-ciris`](https://github.com/geirolz/secret#ciris)
 
 ### Signatures
 
