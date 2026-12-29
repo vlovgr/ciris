@@ -9,6 +9,7 @@ val fs2Version = "3.16.0"
 val http4sAwsVersion = "6.8.0"
 val http4sVersion = "0.23.39"
 val ip4sVersion = "3.8.0"
+val ironVersion = "3.3.2"
 val refinedVersion = "0.11.4"
 val squantsVersion = "1.8.3"
 val vaultVersion = "3.7.0"
@@ -259,7 +260,8 @@ lazy val docs = project
       scalacOptions ~= (_.filterNot(_.startsWith("-Wunused"))),
       scalacOptions += "-Yretain-trees",
       libraryDependencies ++= Seq(
-        "eu.timepit" %%% "refined-cats" % refinedVersion,
+        "io.github.iltotore" %%% "iron-cats" % ironVersion,
+        "io.github.iltotore" %%% "iron-ciris" % ironVersion,
         "org.http4s" %%% "http4s-ember-client" % http4sVersion,
         "org.typelevel" %%% "cats-effect" % catsEffectVersion
       ),

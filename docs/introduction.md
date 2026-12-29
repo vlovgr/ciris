@@ -1,6 +1,6 @@
 # Introduction
 
-In the introduction we briefly cover how to define an example configuration.
+The introduction briefly covers how to define and load an example configuration.
 
 1. We start by loading environment variables and system properties.
 2. Then we decode values to specific types and handle secret values.
@@ -8,7 +8,7 @@ In the introduction we briefly cover how to define an example configuration.
 4. Next, we branch on values to load remaining configuration differently.
 5. Finally, we take a look at loading and describing the configuration.
 
-The introduction uses the [enumeratum](integrations/enumeratum.md) and [refined](integrations/refined.md) integrations.
+The introduction uses [ciris-enumeratum](integrations/enumeratum.md) and [iron-ciris](https://iltotore.github.io/iron/docs/modules/ciris.html) integrations.
 
 ## Loading Values
 
@@ -41,11 +41,14 @@ For more details on sources, see the page on [sources](features/sources.md).
 
 ## Decoding Values
 
-Values are loaded as `String`s, and using `as` we can decode them to other types. Decoding uses a @:api(ciris.ConfigDecoder), which the library provides for common types like numbers and durations, while integration modules provide decoders for types from other libraries. Here, we use [ciris-refined](integrations/refined.md) to decode the port as a `UserPortNumber`, which is a number between 1024 and 49151.
+Values are loaded as `String`s, and using `as` we can decode them to other types. Decoding uses a @:api(ciris.ConfigDecoder), which the library provides for common types like numbers and durations, while integration modules provide decoders for types from other libraries. Here, we use [iron-ciris](https://iltotore.github.io/iron/docs/modules/ciris.html) to decode the port as a `UserPortNumber`, which is a number between 1024 and 49151.
 
 ```scala mdoc:silent
-import ciris.refined.*
-import eu.timepit.refined.types.net.UserPortNumber
+import io.github.iltotore.iron.:|
+import io.github.iltotore.iron.ciris.given
+import io.github.iltotore.iron.constraint.numeric.Interval
+
+type UserPortNumber = Int :| Interval.Closed[1024, 49151]
 
 val apiPort: ConfigValue[Effect, Option[UserPortNumber]] =
   port.as[UserPortNumber].option
@@ -56,11 +59,10 @@ Using `option`, we get `None` if the port is missing, instead of an error. If th
 The API key is required and should consist of 25 to 40 alphanumeric characters, which we describe with a refined type. Using `secret`, the key is wrapped in @:api(ciris.Secret), which keeps the key from being shown, including in error messages.
 
 ```scala mdoc:silent
-import eu.timepit.refined.api.Refined
-import eu.timepit.refined.cats.*
-import eu.timepit.refined.string.MatchesRegex
+import io.github.iltotore.iron.cats.given
+import io.github.iltotore.iron.constraint.string.Match
 
-type ApiKey = String Refined MatchesRegex["[a-zA-Z0-9]{25,40}"]
+type ApiKey = String :| Match["[a-zA-Z0-9]{25,40}"]
 
 val apiKey: ConfigValue[Effect, Secret[ApiKey]] =
   env("API_KEY").as[ApiKey].secret
@@ -92,10 +94,11 @@ val appEnvironment: ConfigValue[Effect, AppEnvironment] =
 Using `parMapN`, we can combine values into larger configurations. The values are then loaded in parallel, and errors are accumulated, so we get errors for all values which could not be loaded, rather than only for the first one.
 
 ```scala mdoc:silent
-import eu.timepit.refined.collection.MinSize
-import eu.timepit.refined.types.string.NonEmptyString
+import io.github.iltotore.iron.constraint.any.Not
+import io.github.iltotore.iron.constraint.collection.{Empty, MinLength}
 
-type DatabasePassword = String Refined MinSize[30]
+type NonEmptyString = String :| Not[Empty]
+type DatabasePassword = String :| MinLength[30]
 
 final case class DatabaseConfig(
   username: NonEmptyString,
